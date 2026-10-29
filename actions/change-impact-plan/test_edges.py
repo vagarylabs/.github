@@ -395,7 +395,6 @@ class EdgesTest(unittest.TestCase):
             ('for root in ("services", "apps"):\n    pass', "py"): {"b", "web"},
             ('walk(ROOT / "apps")', "py"): {"web"},
             ('P = Path(ROOT, "apps", name)', "py"): {"web"},
-            ("const p = join(ROOT, 'services', cap, 'dist');", "js"): {"b"},
             ('for root in ("services",):\n    pass', "py"): {"b"},
             ("for (const root of ['services', 'docs']) walk(root);", "js"): {"b"},
             ("for (const [dir, job] of [['services', 'build'], ['docs', 'docs']]) run(dir, job);", "js"): {"b"},
@@ -403,7 +402,6 @@ class EdgesTest(unittest.TestCase):
             ('log.info("Walks the \'services\' tree")', "py"): {"b"},
             ('cur.execute("INSERT INTO t VALUES (\'services\')")', "py"): {"b"},
             ('for m in glob.glob("services/*/migrations"):\n    pass', "py"): {"b"},
-            ('p = f"{ROOT}/services/{name}/x.json"', "py"): {"b"},
             ("const p = `${root}/services/${name}`;", "js"): {"b"},
             ('p = os.path.join(ROOT, "services", "{a,b}", "x")', "py"): {"b"},  # a brace glob is computed, not a name
             # Round 4: no rule turns a mention into nothing. Each of these reads beneath the root (wide).
@@ -426,6 +424,18 @@ class EdgesTest(unittest.TestCase):
         for (src, ext), expected in reads.items():
             with self.subTest(read=src):
                 self.assertEqual(scan(src, ext), expected, src)
+        # 1.6.0 (path-granular read edges): one computed component, then a literal suffix, is a PATH READ of
+        # `services/**/<suffix>/**` and no package dep (test_path_reads.py pins the rule and its fail-closed shapes).
+        for (src, ext), glob in {("const p = join(ROOT, 'services', cap, 'dist');", "js"): "services/**/dist/**",
+                                 ('p = f"{ROOT}/services/{name}/x.json"', "py"): "services/**/x.json/**"}.items():
+            with self.subTest(path_read=src):
+                for old in (self.repo / "services/a").glob("probe.*"):
+                    old.unlink()
+                (self.repo / f"services/a/probe.{ext}").write_text(src + "\n")
+                subprocess.run(["git", "-C", str(self.repo), "add", "-A"], check=True)
+                found: dict = {}
+                self.assertEqual(E.scan(self.repo, cfg, path_reads=found)[0]["a"], set(), src)
+                self.assertEqual(found["a"], {glob}, src)
 
 
     # The independent review of 1.4.1 (root, 2026-10-26): 60 adversarial reader lines against this graph. A result
@@ -448,9 +458,22 @@ class EdgesTest(unittest.TestCase):
         subprocess.run(["git", "init", "-q", str(repo)], check=True)
         subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
         try:
-            return sorted(E.scan(repo, self.REVIEW_CFG)[0]["r"])
+            return self.reads_of(repo, self.REVIEW_CFG)
         except ValueError:
             return "REFUSE"
+
+    @staticmethod
+    def reads_of(repo, cfg, revision=None):
+        """What package r reads: its deps, plus (1.6.0) every package a path read of it can touch. A path read
+        `<prefix>/**/<suffix>/**` touches a path in every package beneath its literal prefix, so a ratified vector's
+        truth is judged unchanged: a read must still reach every truth package, or refuse."""
+        found: dict = {}
+        deps = set(E.scan(repo, cfg, revision=revision, path_reads=found)[0]["r"])
+        by_dir = {spec["dir"]: name for name, spec in cfg["workspace"]["packages"].items()}
+        for glob in found.get("r", ()):
+            literal = "/".join(c for c in glob.split("/")[:glob.split("/").index("**")])
+            deps |= {name for d, name in by_dir.items() if d.startswith(literal + "/")}
+        return sorted(deps)
 
     def vector_scan(self, repo, case, revision=False):
         """One reviewer input in the fixture repo, through the working tree or (as action.yml runs `edges.py check
@@ -472,7 +495,7 @@ class EdgesTest(unittest.TestCase):
             rev = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
             (repo / rel).write_text("# the working tree differs from the scanned revision\n")
         try:
-            return sorted(E.scan(repo, cfg, revision=rev)[0]["r"])
+            return self.reads_of(repo, cfg, revision=rev)
         except ValueError:
             return "REFUSE"
 

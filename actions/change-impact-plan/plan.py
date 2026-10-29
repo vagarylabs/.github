@@ -64,7 +64,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-PLANNER_VERSION = "1.5.3"
+PLANNER_VERSION = "1.6.0"
 OPERATOR_ID = "ci.change-impact-plan"
 ANALYZER = {"id": OPERATOR_ID, "version": PLANNER_VERSION}
 
@@ -661,6 +661,76 @@ def glob_to_regex(pattern: str) -> re.Pattern:
     return re.compile("^" + "".join(out) + "$")
 
 
+# ---------- path reads (1.6.0, path-granular read edges) ----------
+# A package that reads `services/<one computed value>/migrations` reads THAT path in every service, not every package
+# beneath services/. The scan credits it as the PATH READ glob `services/**/migrations/**` (edges.py
+# RootLiteral.resolve; `**` because the value may hold a `/`), the graph declares
+# it as `path_reads` on the package, and a change to a matching path selects the package. Path-read globs are
+# component-bounded, a smaller language than glob_to_regex's: a literal component, `*` (exactly one non-empty
+# component) or `**` (zero or more components, so `a/**` matches `a` itself, `a/x` and `a/x/y`). Nothing else: no
+# partial-component wildcard, no `?`, no `.`/`..`, no empty component, no leading or trailing slash.
+PATH_READ_COMPONENT = re.compile(r"[A-Za-z0-9_.-]+|\*|\*\*")
+
+
+def valid_path_read(glob) -> bool:
+    if not isinstance(glob, str) or not glob or glob.startswith("/") or glob.endswith("/"):
+        return False
+    parts = glob.split("/")
+    return all(PATH_READ_COMPONENT.fullmatch(c) and c not in (".", "..") for c in parts) and parts[0] not in ("*", "**")
+
+
+def path_read_match(glob: str, path: str) -> bool:
+    """Whether `path` is one a path read of `glob` can touch (component-bounded; see valid_path_read)."""
+    g, p = glob.split("/"), path.split("/")
+    seen: dict = {}
+
+    def at(i: int, j: int) -> bool:
+        if (i, j) not in seen:
+            if i == len(g):
+                seen[i, j] = j == len(p)
+            elif g[i] == "**":
+                seen[i, j] = any(at(i + 1, k) for k in range(j, len(p) + 1))
+            elif j == len(p):
+                seen[i, j] = False
+            else:
+                seen[i, j] = (g[i] == "*" and bool(p[j]) or g[i] == p[j]) and at(i + 1, j + 1)
+        return seen[i, j]
+    return at(0, 0)
+
+
+def path_read_covers(declared: str, derived: str) -> bool:
+    """Whether every path `derived` can touch is one `declared` touches (containment, never string equality): a declared
+    `services/*/migrations/**` covers a derived `services/*/migrations/**`, a declared `services/**` covers it too, and a
+    declared `services/billing/migrations/**` does not. Sound for component-bounded globs; when unsure it says no, which
+    fails the check (an undeclared path read) and never narrows a plan."""
+    d, g = declared.split("/"), derived.split("/")
+    seen: dict = {}
+
+    def at(i: int, j: int) -> bool:
+        if (i, j) not in seen:
+            if i == len(d):
+                seen[i, j] = j == len(g)
+            elif d[i] == "**":
+                seen[i, j] = any(at(i + 1, k) for k in range(j, len(g) + 1))
+            elif j == len(g) or g[j] == "**":
+                seen[i, j] = False  # only a declared `**` absorbs a derived `**`
+            elif d[i] == "*":
+                seen[i, j] = at(i + 1, j + 1)
+            else:
+                seen[i, j] = d[i] == g[j] and at(i + 1, j + 1)
+        return seen[i, j]
+    return at(0, 0)
+
+
+def path_reads_of(name: str, values, where: str) -> set[str]:
+    if values is None:
+        return set()
+    if not isinstance(values, list) or any(not valid_path_read(v) for v in values) or len(set(values)) != len(values):
+        raise ValueError(f"{where} for {name} must be a list of distinct component-bounded globs "
+                         "(literal components, `*` or `**`; the first component literal)")
+    return set(values)
+
+
 def first_match(path: str, globs: list[str]) -> str | None:
     for g in globs:
         if glob_to_regex(g).match(path):
@@ -709,7 +779,8 @@ def read_pnpm_workspace_patterns(root: Path) -> list[str]:
     return patterns
 
 
-def discover_pnpm_packages(root: Path, extra_deps: dict | None = None) -> dict[str, dict]:
+def discover_pnpm_packages(root: Path, extra_deps: dict | None = None,
+                           extra_path_reads: dict | None = None) -> dict[str, dict]:
     patterns = read_pnpm_workspace_patterns(root)
     include = [p for p in patterns if not p.startswith("!")]
     exclude = [p[1:] for p in patterns if p.startswith("!")]
@@ -731,7 +802,7 @@ def discover_pnpm_packages(root: Path, extra_deps: dict | None = None) -> dict[s
         deps = set()
         for key in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):
             deps.update((data.get(key) or {}).keys())
-        pkgs[name] = {"dir": rel_dir, "deps": deps}
+        pkgs[name] = {"dir": rel_dir, "deps": deps, "path_reads": set()}
     for info in pkgs.values():
         info["deps"] = {d for d in info["deps"] if d in pkgs}
     extra = extra_deps or {}
@@ -741,6 +812,11 @@ def discover_pnpm_packages(root: Path, extra_deps: dict | None = None) -> dict[s
         if not isinstance(dependencies, list) or any(not isinstance(dep, str) or dep not in pkgs for dep in dependencies):
             raise ValueError(f"extra_deps for {name} contains an undeclared dependency")
         pkgs[name]["deps"].update(dependencies)
+    reads = extra_path_reads or {}
+    if not isinstance(reads, dict) or set(reads) - set(pkgs):
+        raise ValueError("extra_path_reads names an undeclared workspace package")
+    for name, values in reads.items():
+        pkgs[name]["path_reads"] = path_reads_of(name, values, "extra_path_reads")
     return pkgs
 
 
@@ -749,7 +825,8 @@ def declared_packages(cfg: dict) -> dict[str, dict]:
     pkgs = {}
     extra = cfg.get("extra_deps") or {}
     for name, spec in (cfg.get("packages") or {}).items():
-        pkgs[name] = {"dir": spec["dir"].rstrip("/"), "deps": set(spec.get("deps") or []) | set(extra.get(name) or [])}
+        pkgs[name] = {"dir": spec["dir"].rstrip("/"), "deps": set(spec.get("deps") or []) | set(extra.get(name) or []),
+                      "path_reads": path_reads_of(name, spec.get("path_reads"), "path_reads")}
     unknown_extra = set(extra) - set(pkgs)
     if unknown_extra:
         raise ValueError(f"extra_deps names undeclared package(s) {sorted(unknown_extra)}")
@@ -790,14 +867,17 @@ def canonical_digest(value) -> str:
 
 
 def graph_digest(pkgs: dict[str, dict]) -> str:
+    # `path_reads` (1.6.0) is part of the graph a plan selects with, so it is bound; a package without any keeps the
+    # pre-1.6.0 entry, so a graph that declares none keeps its digest.
     return canonical_digest({"schema": 1, "packages": [
-        {"name": name, "dir": info["dir"], "deps": sorted(info["deps"])}
+        {"name": name, "dir": info["dir"], "deps": sorted(info["deps"]),
+         **({"path_reads": sorted(info["path_reads"])} if info.get("path_reads") else {})}
         for name, info in sorted(pkgs.items())]})
 
 
 def classify_paths(paths: list[str], cfg: dict, pkgs: dict[str, dict]) -> dict:
     """One path/owner/reverse-closure computation for legacy selection and informational impact."""
-    evidence = {"full_triggers": [], "unmapped": [], "inert": [], "changed_packages": []}
+    evidence = {"full_triggers": [], "unmapped": [], "inert": [], "changed_packages": [], "path_read_owners": []}
     result = {"evidence": evidence, "affected": set(), "hubs": [], "error": None}
     full_globs = BUILTIN_FULL_GLOBS + list(cfg.get("full_globs") or [])
     evidence["full_triggers"] = [{"path": path, "rule": rule} for path in paths
@@ -817,6 +897,13 @@ def classify_paths(paths: list[str], cfg: dict, pkgs: dict[str, dict]) -> dict:
         owner = owner_package(path, pkgs)
         if owner:
             owners.add(owner)
+        # 1.6.0: a package whose declared path read can touch this path is a changed owner too, so the read is never
+        # narrower than what it reads (its dependents follow through the reverse closure).
+        for name, info in sorted(pkgs.items()):
+            glob = next((g for g in sorted(info.get("path_reads") or ()) if path_read_match(g, path)), None)
+            if glob is not None:
+                owners.add(name)
+                evidence["path_read_owners"].append({"path": path, "package": name, "glob": glob})
         unknown = owners - set(pkgs)
         if unknown:
             result["error"] = f"extra_edges for {path} name unknown package(s) {sorted(unknown)}"
@@ -868,6 +955,12 @@ def reader_assessment_check(readers, *, revision, policy_hash, pkgs: dict, cfg: 
             or any(not isinstance(readers.get(key), dict) or any(not isinstance(name, str)
                    or not isinstance(values, list) or any(not isinstance(value, str) for value in values)
                    or values != sorted(set(values)) for name, values in readers[key].items()) for key in ("deps", "readers", "imports")):
+        return out
+    # `path_reads` (1.6.0): each package's derived path reads, every one a component-bounded glob.
+    derived = readers.get("path_reads")
+    if not isinstance(derived, dict) or set(derived) != set(pkgs) or any(
+            not isinstance(values, list) or values != sorted(set(values)) or not all(valid_path_read(v) for v in values)
+            for values in derived.values()):
         return out
     # `imports` (1.5.0): each imported path outside every package, with the packages that reach it.
     if set(readers["deps"]) != set(pkgs) or any(set(values) - set(pkgs) for values in readers["deps"].values()) \
@@ -1225,7 +1318,7 @@ def plan(*, cfg: dict | None, root: Path, config_path: Path, paths: list[str] | 
     ws = (cfg or {}).get("workspace") or {"type": "none"}
     try:
         if ws.get("type") == "pnpm":
-            pkgs = discover_pnpm_packages(root, ws.get("extra_deps"))
+            pkgs = discover_pnpm_packages(root, ws.get("extra_deps"), ws.get("extra_path_reads"))
         elif ws.get("type") == "declared":
             pkgs = declared_packages(ws)
         elif ws.get("type") == "none":

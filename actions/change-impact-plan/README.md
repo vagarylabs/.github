@@ -433,6 +433,40 @@ job, and a change to `b` never selected `a`'s tests. A package now reads what th
    undeclared one leaves the changed path unmapped, so the plan is FULL. `derive`, `check --out-json` and the bound
    assessment carry `imports`: each imported path with its importers.
 
+### Path-granular read edges (1.6.0)
+A read whose path is a root's literal prefix, then ONE substituted value, then a literal suffix touches only paths that
+end in that suffix. Before 1.6.0 such a read was credited as a read of every package beneath the prefix (F4), so
+`scripts/cap-migrate.py`'s `repo / "services" / service / "migrations"` made every importer of it (vagary-core's
+identity) depend on every package, and a single-package change selected 21 to 25 of core's 39 jobs (spine's A2 census,
+2026-10-28). Design: cli, approved by spine with six required points, (a) to (f).
+1. **The read is a PATH READ** of `<prefix>/**/<suffix>/**`: `ROOT / "services" / svc / "migrations"`,
+   `join(ROOT, "services", svc, "migrations")`, `Path(ROOT, "services", args.svc, "x")`, `f"services/{svc}/x"` and
+   `` `services/${svc}/x` ``. `**`, not `*`, because the value may hold a `/` (`svc = "b/worker"` reaches a nested
+   package; root's ratified vectors A16, A17 and C01).
+2. **Fail closed** (the read stays package-level), spine's (d): the substituted directory itself (`listdir(join(ROOT,
+   "services", svc))`, a walk of it); a partial component (`f"services/{svc}-x/m"`); a splat (`*parts`), a call,
+   subscript or group as the substituted part; two substituted parts; a suffix with a glob character; a prefix a
+   package owns (the owner is credited, as before).
+3. **Credit.** Inside package P: P's `path_reads`. In a file outside every package: each importer's `path_reads`
+   (spine's (e), through the import closure), while a reader directory's job still reads every package beneath the
+   prefix (nothing maps a path read to a reader job).
+4. **Declare.** `workspace.packages.<name>.path_reads` (declared workspace) or `workspace.extra_path_reads.<name>`
+   (pnpm). A glob is component-bounded: literal components, `*` (exactly one non-empty component), `**` (zero or more,
+   so `a/**` matches `a` itself); the first component literal.
+5. **Check.** A derived path read must be CONTAINED in a declared one (spine's (c)): a declared `services/**` covers a
+   derived `services/**/migrations/**`; a declared `services/*/migrations/**` or `services/billing/migrations/**` does
+   not, and `check` fails `undeclared path read`. A declared glob that contains no derived read is `stale path read`.
+   The bound assessment carries `path_reads`, and the graph digest includes each non-empty `path_reads` (a graph that
+   declares none keeps its 1.5.x digest).
+6. **Plan.** `classify_paths`: a changed path that a package's declared path read matches makes that package a changed
+   owner (evidence `path_read_owners`), so its dependents follow through the reverse closure. A change elsewhere in a
+   read package (`services/billing/app/x.py`) no longer selects the reader. Full triggers and `inert_globs` apply
+   first, as for `extra_edges`.
+
+Tests: `test_path_reads.py` pins (a) on a glob that is not a builtin full trigger, (b) to (e) exactly; the review-vector
+harness counts a path read as reaching every package beneath its literal prefix, so every ratified vector is judged
+unchanged.
+
 ### Python `sys.path` entries (1.5.2)
 
 Package Python code that puts a directory on `sys.path` imports from it by NAME, so no relative path names those

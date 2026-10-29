@@ -40,7 +40,7 @@ from pathlib import Path
 if sys.flags.isolated:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from plan import declared_packages, discover_pnpm_packages, canonical_digest, graph_digest, sha256_file, glob_to_regex, \
-    first_match, classify_paths, rule_matches, LOCKFILE_NAMES
+    first_match, classify_paths, rule_matches, LOCKFILE_NAMES, path_read_covers
 
 COMMENT_PREFIXES = ("#", "//", "*", "/*", "<!--", "--")
 
@@ -436,6 +436,9 @@ class RootLiteral:
 
     def __init__(self, roots, by_dir, owner, globs, path=""):
         self.roots, self.by_dir, self.owner, self.globs, self.path = set(roots), by_dir, owner, globs, path
+        # 1.6.0: the path reads resolve() credited since the scan last drained them, as (glob, literal prefix); the
+        # caller credits each glob to the reading package, or falls back to every package beneath the prefix.
+        self.path_reads: list[tuple[str, str]] = []
         alt = "|".join(re.escape(r) for r in sorted(self.roots))
         self.quoted = re.compile(r"(?<![\w$])([\"'`])(?:\./)*(?:%s)/?\1" % alt)
         # In a computed string a root segment anywhere (`${root}/services/${x}`) is a path; a backslash separates too.
@@ -470,10 +473,16 @@ class RootLiteral:
             if glob_to_regex(glob).match(prefix) or static.startswith(prefix + "/") or (static and prefix.startswith(static)):
                 self.refuse("unresolved")
 
-    def resolve(self, components: list[str], dynamic: bool) -> set:
+    def resolve(self, components: list[str], dynamic: bool, suffix: list[str] | None = None) -> set:
+        """The packages a read of `components` (+ a computed tail when `dynamic`) reads. 1.6.0, path-granular read edges
+        (cli's design, spine-approved 2026-10-28): `suffix` is set only when the computed tail is exactly ONE substituted
+        value followed by literal components (`ROOT / "services" / svc / "migrations"`). Then, beneath a prefix no
+        package owns, the read touches `<prefix>/**/<suffix>/**` and nothing else: it is credited as that PATH READ
+        (self.path_reads), not as a read of every package beneath the prefix. `**`, not `*`: the value may hold a `/`
+        (`svc = "b/worker"` reaches a nested package; root's ratified vectors A16, A17 and C01 say so)."""
         if dynamic and getattr(self, "src", None) is not None and getattr(self, "current", None) is not None:
             self.src.computed.append(self.current)  # rule 7: the name taint starts from this read's statement
-        for component in components:
+        for component in components + (suffix or []):
             if any(part in (".", "..") for part in component.split("/")):
                 self.refuse("unresolved")
         prefix = posixpath.normpath("/".join(components))
@@ -483,7 +492,27 @@ class RootLiteral:
         below = self.beneath(prefix)
         if not below:
             self.unowned(prefix)
+        elif dynamic and suffix:
+            tail = posixpath.normpath("/".join(suffix))
+            if not tail.startswith("../") and tail not in (".", ".."):
+                self.path_reads.append((f"{prefix}/**/{tail}/**", prefix))
+                return set()
         return below
+
+    def one_component(self, a: int, b: int) -> bool:
+        """Tokens a..b-1 are a bare name or a dotted attribute chain (`svc`, `args.service`): ONE substituted value, whose
+        reach the path read's `**` covers. A splat, call, subscript, operator, literal or anything else keeps the read
+        package-level (spine's fail-closed shapes, (d))."""
+        T = self.src.code
+        toks = T[a:b]
+        if not toks or toks[0][0] != "word" or toks[0][3] in KEYWORDS or toks[0][3] in LITERAL_WORDS:
+            return False
+        for i, tok in enumerate(toks):
+            if i % 2 == 0 and tok[0] != "word":
+                return False
+            if i % 2 == 1 and not (tok[0] == "op" and tok[3] in (".", "?.")):
+                return False
+        return len(toks) % 2 == 1
 
     # ---- token shapes ----
     def callee(self, e: int) -> str | None:
@@ -695,20 +724,26 @@ class RootLiteral:
 
     # ---- reads ----
     def path_read(self, tail: list, root: str, start: int, end: int, dynamic: bool = False) -> set:
-        components = [root]
+        components, preset, computed, single, suffix = [root], dynamic, 0, True, []
         for a, b in tail:
             if self.parent_step(a, b):
                 self.refuse("unresolved")  # F5: `..`, .parent, os.pardir in a later component
             value = self.component((a, b))
             if value is None:
                 dynamic = True
+                computed += 1
+                single = single and self.one_component(a, b)
             elif not dynamic:
                 components.append(value)
-        return self.resolve(components, self.after(start, end) or dynamic)
+            elif computed:
+                suffix.append(value)
+        shaped = not preset and computed == 1 and single and bool(suffix)
+        return self.resolve(components, self.after(start, end) or dynamic, suffix if shaped else None)
 
     def slash_read(self, k: int, root: str) -> set:
         T, src = self.src.code, self.src
         components, dynamic, j = [root], False, k + 1
+        computed, single, suffix = 0, True, []
         while j + 1 < len(T) and T[j][0] == "op" and T[j][3] == "/":
             operand = T[j + 1]
             j += 2
@@ -716,15 +751,27 @@ class RootLiteral:
             if value is not None and not GLOB_CHARS.search(value):
                 if not dynamic:
                     components.append(value)
+                elif computed:
+                    suffix.append(value)
                 continue
             dynamic = True
+            computed += 1
+            # One component only as a bare name or an attribute chain (`svc`, `self.svc`); a call, subscript, group or
+            # literal may hold several.
+            single = single and operand[0] == "word" and operand[3] not in KEYWORDS | LITERAL_WORDS
             if operand[0] == "open":
                 j = src.match[j - 1] + 1
             while j < len(T) and (T[j][0] == "open" or (T[j][0] == "op" and T[j][3] in (".", "?.") and j + 1 < len(T))):
-                j = src.match[j] + 1 if T[j][0] == "open" else j + 2
+                if T[j][0] == "open":
+                    single = False
+                    j = src.match[j] + 1
+                else:
+                    single = single and T[j + 1][0] == "word"
+                    j += 2
         if self.parent_step(k + 1, j):
             self.refuse("unresolved")  # F5 inside the chain
-        return self.resolve(components, self.after(k, j - 1) or dynamic)
+        shaped = computed == 1 and single and bool(suffix)
+        return self.resolve(components, self.after(k, j - 1) or dynamic, suffix if shaped else None)
 
     def iterated(self, e: int) -> bool:
         """The collection at e is the iterable of a loop (`for x in (...)`, `for (const x of [...])`), or an element of
@@ -960,11 +1007,21 @@ class RootLiteral:
                 self.refuse("unresolved")
             prefix = re.compile(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*").match(run).group()
             parts = prefix.split("/")
+            suffix = None
             if len(run) > len(prefix) and run[len(prefix)] not in "/\\":
                 parts = parts[:-1] or parts  # the last component is cut by a glob or a substitution
             elif p + len(run) >= tok[2] - 1 and k + 1 < len(src.code) and src.code[k + 1][3] == "+":
                 parts = parts[:-1] or parts  # `"services/b" + suffix`: the string's last component continues
-            reads |= self.resolve(parts, dynamic=True)
+            elif not plain and p + len(run) >= tok[2] - 1:
+                # 1.6.0: f"services/{svc}/migrations", `services/${svc}/migrations`: exactly one substitution that is a
+                # whole component, then a literal suffix to the string's end. A partial component (`{svc}-x`), a second
+                # substitution, a format spec or anything else keeps the read package-level.
+                shape = (r"/\{\s*([A-Za-z_][\w]*(?:\.[A-Za-z_]\w*)*)\s*\}((?:/[A-Za-z0-9_.-]+)+)/?" if src.py else
+                         r"/\$\{\s*([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\s*\}((?:/[A-Za-z0-9_.-]+)+)/?")
+                end = re.fullmatch(shape, run[len(prefix):])
+                if end and end.group(1).split(".")[0] not in KEYWORDS | LITERAL_WORDS:
+                    suffix = end.group(2).strip("/").split("/")
+            reads |= self.resolve(parts, dynamic=True, suffix=suffix)
         self.after(k, k)
         return reads
 
@@ -1759,7 +1816,7 @@ def strict_json_constant(name: str):
 def workspace_graph(root: Path, cfg: dict) -> dict[str, dict]:
     workspace = cfg.get("workspace") or {}
     if workspace.get("type") == "pnpm":
-        return discover_pnpm_packages(root, workspace.get("extra_deps"))
+        return discover_pnpm_packages(root, workspace.get("extra_deps"), workspace.get("extra_path_reads"))
     if workspace.get("type") == "declared":
         return declared_packages(workspace)
     raise ValueError("reader graph requires declared or pnpm workspace")
@@ -2929,8 +2986,9 @@ def computed_import_sites(src: Source):
 
 def scan(repo: Path, cfg: dict, *, manifest_root: Path | None = None, revision: str | None = None,
          policy_files: tuple = (), mention_revisions: tuple = (),
-         report: dict | None = None) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
-    """The reader scan; at a revision, every file read goes through one `git cat-file --batch` process."""
+         report: dict | None = None, path_reads: dict | None = None) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
+    """The reader scan; at a revision, every file read goes through one `git cat-file --batch` process. `path_reads`,
+    when given, is filled with each package's derived path reads (1.6.0): {package: {glob}}."""
     environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     environment.update(GIT_NO_LAZY_FETCH="1", GIT_OPTIONAL_LOCKS="0", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
     if revision is not None and not re.fullmatch(r"[0-9a-f]{40}", revision):
@@ -2938,7 +2996,7 @@ def scan(repo: Path, cfg: dict, *, manifest_root: Path | None = None, revision: 
     try:
         with batch_reads(repo, revision, environment):
             return _scan(repo, cfg, manifest_root=manifest_root, revision=revision, policy_files=policy_files,
-                         mention_revisions=mention_revisions, report=report)
+                         mention_revisions=mention_revisions, report=report, path_reads=path_reads)
     except subprocess.TimeoutExpired as err:
         # F18 (root, 2026-10-29): a pass that runs out of time read only part of the tree, so the closure is unproven. It
         # refuses like every other unproven route (FULL), by a typed refusal, never by an uncaught exception.
@@ -2950,7 +3008,7 @@ def scan(repo: Path, cfg: dict, *, manifest_root: Path | None = None, revision: 
 
 def _scan(repo: Path, cfg: dict, *, manifest_root: Path | None = None, revision: str | None = None,
           policy_files: tuple = (), mention_revisions: tuple = (),
-          report: dict | None = None) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
+          report: dict | None = None, path_reads: dict | None = None) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
     es = cfg.get("edge_scan") or {}
     roots = es.get("roots") or ["services", "apps"]
     pkgs = workspace_graph(manifest_root or repo, cfg)
@@ -3008,6 +3066,10 @@ def _scan(repo: Path, cfg: dict, *, manifest_root: Path | None = None, revision:
     deps: dict[str, set[str]] = {n: set() for n in pkgs}
     readers: dict[str, set[str]] = {d: set() for d in reader_dirs}
     outside: dict[str, set[str]] = {}  # a scanned file outside every package -> the packages its lines read (1.5.0)
+    # 1.6.0: path reads. A package's own -> {glob}; a file outside every package's -> {(glob, prefix)}, credited to the
+    # packages that import it (import_closure) and, for a reader directory, as every package beneath the prefix.
+    derived_path_reads: dict[str, set[str]] = {n: set() for n in pkgs}
+    outside_path_reads: dict[str, set[tuple[str, str]]] = {}
     edges: dict[str, set[str]] = {}  # a file -> the repo paths outside every package its relative paths name (1.5.0)
 
     shell_spans: dict[str, dict] = {}
@@ -3216,6 +3278,17 @@ def _scan(repo: Path, cfg: dict, *, manifest_root: Path | None = None, revision:
             else:
                 for m in rel.finditer(t):
                     targets |= relative_target(path, m.group(1))
+        # 1.6.0: this line's path reads. Inside a package: the package's own. Outside every package: the importers'
+        # (import_closure), while a reader directory's job (and an unmapped reader) still reads every package beneath
+        # the prefix, since nothing maps a path read to a reader job.
+        drained, classify.path_reads = classify.path_reads, []
+        unit_reads = set()
+        for glob, prefix in drained:
+            if reader is not None:
+                derived_path_reads[reader].add(glob)
+            else:
+                outside_path_reads.setdefault(path, set()).add((glob, prefix))
+                unit_reads |= classify.beneath(prefix)
         if reader is None:
             outside.setdefault(path, set()).update(targets - {None})
         for target in targets - {None, reader}:
@@ -3225,8 +3298,12 @@ def _scan(repo: Path, cfg: dict, *, manifest_root: Path | None = None, revision:
                 readers[parts[0]].add(target)
             else:
                 readers.setdefault("<unmapped>", set()).add(target)
+        for target in unit_reads:
+            readers.setdefault(parts[0] if parts[0] in reader_dirs else "<unmapped>", set()).add(target)
     if pending:
         finish(pending.pop())
+    if classify.path_reads:
+        raise ValueError("unresolved (a path read the scan did not credit)")  # never silently dropped
     # 1.5.2: every shell file, whole. The grep returns only lines naming a root or a `../`, so a `./x.sh` after a
     # `cd "$(dirname "$0")/../../b"` was never read, and a relative path after a `cd` the scan cannot follow would pass
     # unseen. Each such path resolves where the script is (shell_cwd_spans), or refuses; credits as the loop above.
@@ -3300,7 +3377,10 @@ def _scan(repo: Path, cfg: dict, *, manifest_root: Path | None = None, revision:
     unowned: dict[str, dict] = {}
     imports, unused, unresolved_data, unit_imports, stood_for, routes_to = import_closure(
         repo, es, roots, owner, by_dir, revision, environment, excludes, always, edges, outside, deps, readers, unowned,
-        names_used_before=scan_names_used)
+        names_used_before=scan_names_used, outside_path_reads=outside_path_reads, derived_path_reads=derived_path_reads,
+        beneath=classify.beneath)
+    if path_reads is not None:
+        path_reads.update({name: set(globs) for name, globs in derived_path_reads.items()})
     # Root's ruling on the backstop's consequence (2026-10-29): mentions over BASE ∪ HEAD, so a mention the PR adds
     # flags, and so does one it removes. The base tree is data like the head: it can only add FULL paths. A file the PR
     # did not change has the same text at both ends, so the base pass reads only the deleted and modified ones (D/M/T,
@@ -3348,7 +3428,8 @@ def _scan(repo: Path, cfg: dict, *, manifest_root: Path | None = None, revision:
 
 
 def import_closure(repo, es, roots, owner, by_dir, revision, environment, excludes, always, edges, outside, deps,
-                   readers, unowned, names_used_before=frozenset()):
+                   readers, unowned, names_used_before=frozenset(), outside_path_reads=None, derived_path_reads=None,
+                   beneath=None):
     """Rules 1-4 of 1.5.0: credit each package with the reads of the files outside every package it reaches. Returns
     ({path: importing packages}, [computed_imports entries that matched no site]); refuses where it cannot see."""
     tracked = tracked_paths(repo, revision, environment)
@@ -3845,9 +3926,13 @@ def import_closure(repo, es, roots, owner, by_dir, revision, environment, exclud
     unresolved_data: set[str] = set()  # the declared names that resolve to nothing (report only)
     names_stood_for: dict[str, set[str]] = {}  # an untracked name -> the enclosing directory it stands for (report)
 
-    def closure(key: str, starts: list[str], credit, record: dict) -> None:
+    outside_path_reads = outside_path_reads or {}
+
+    def closure(key: str, starts: list[str], credit, record: dict, credit_path=None) -> None:
         """Every route from `starts` to a fixed point. `credit(found)` credits a package read; `record[path]` gains `key`
-        for every reached file outside every package. A route that resolves to nothing refuses unless declared."""
+        for every reached file outside every package. A route that resolves to nothing refuses unless declared.
+        `credit_path(glob, prefix)` credits a reached file's path read (1.6.0); without it, every package beneath the
+        prefix is credited instead."""
         queue, seen = sorted(set(starts)), set()
         whole_dirs: set[str] = set()  # directories this closure reached in full: every tracked file beneath is credited
         undeclared: list[tuple[str, str]] = []  # (namer, target): judged once the closure is complete
@@ -3925,6 +4010,12 @@ def import_closure(repo, es, roots, owner, by_dir, revision, environment, exclud
                     continue
                 for read in outside.get(path, set()):
                     credit(read)
+                for glob, prefix in sorted(outside_path_reads.get(path, ())):
+                    if credit_path is not None:
+                        credit_path(glob, prefix)
+                    else:
+                        for read in sorted(beneath(prefix)):
+                            credit(read)
                 if path not in named:
                     # Root's round 3 of #33, B1: a reached NON-code file's recorded routes are routes too (a compose
                     # volume `../scripts/w.mjs:/app/w.mjs`, a tsconfig `files`/`extends`, a Makefile recipe): followed.
@@ -3978,7 +4069,10 @@ def import_closure(repo, es, roots, owner, by_dir, revision, environment, exclud
         def credit_dep(found: str, package=package) -> None:
             if found != package:
                 deps[package].add(found)
-        closure(package, [t for p, ts in edges.items() if owner(p) == package for t in ts], credit_dep, imports)
+        def credit_path(glob: str, prefix: str, package=package) -> None:
+            derived_path_reads[package].add(glob)  # 1.6.0 rule (e): an imported file's path read is the importer's
+        closure(package, [t for p, ts in edges.items() if owner(p) == package for t in ts], credit_dep, imports,
+                credit_path if derived_path_reads is not None else None)
     # root's delta R4 of #33, D5 (N3): a file outside every package runs in its reader directory's job (or nowhere
     # declared, <unmapped>), so what it reaches is imported by that unit too: test/foo.test.mjs importing scripts/x.mjs.
     units: dict[str, list[str]] = {}
@@ -4017,8 +4111,9 @@ def import_closure(repo, es, roots, owner, by_dir, revision, environment, exclud
 
 def assess(pkgs: dict, cfg: dict, deps: dict, readers: dict, *, revision: str | None, config_path: Path,
            imports: dict | None = None, computed_unused: list | None = None, unit_imports: dict | None = None,
-           mentions: dict | None = None, backstop_reasons: dict | None = None) -> dict:
+           mentions: dict | None = None, backstop_reasons: dict | None = None, path_reads: dict | None = None) -> dict:
     failures, stale = [], []
+    path_reads = {name: set((path_reads or {}).get(name) or ()) for name in pkgs}
     imports = imports or {}
     unit_imports = unit_imports or {}
     # 1.5.0 rule 5: a change to an imported file must select its importers, so extra_edges must map it to them.
@@ -4108,6 +4203,19 @@ def assess(pkgs: dict, cfg: dict, deps: dict, readers: dict, *, revision: str | 
             failures.append(f"undeclared read: {name} reads {t} (add it to workspace.packages.{name}.deps)")
         for t in sorted(set(pkgs[name].get("deps") or []) - found):
             stale.append(f"stale dep: {name} -> {t} (no read found; safe, only runs more)")
+    # 1.6.0: a derived path read must be CONTAINED in a declared one (spine (c)): a declared glob at least as broad passes,
+    # a narrower or different one fails; a declared glob that contains no derived read is stale (safe, runs more).
+    pnpm = (cfg.get("workspace") or {}).get("type") == "pnpm"
+    for name, found in sorted(path_reads.items()):
+        declared = sorted(pkgs[name].get("path_reads") or ())
+        where = f"workspace.extra_path_reads.{name}" if pnpm else f"workspace.packages.{name}.path_reads"
+        for glob in sorted(found):
+            if not any(path_read_covers(d, glob) for d in declared):
+                failures.append(f"undeclared path read: {name} reads {glob} (declare it, or a glob that contains it, in "
+                                f"{where})")
+        for d in declared:
+            if not any(path_read_covers(d, glob) for glob in found):
+                stale.append(f"stale path read: {name} -> {d} (no read found; safe, only runs more)")
     es = cfg.get("edge_scan") or {}
     job = es.get("reader_job")
     for directory, found in readers.items():
@@ -4126,6 +4234,7 @@ def assess(pkgs: dict, cfg: dict, deps: dict, readers: dict, *, revision: str | 
               "coverage": "supported-static-readers-only", "policy_config_sha256": sha256_file(config_path),
               "graph_sha256": graph_digest(pkgs), "scanner_source_sha256": sha256_file(Path(__file__)),
               "deps": {name: sorted(values) for name, values in sorted(deps.items())},
+              "path_reads": {name: sorted(values) for name, values in sorted(path_reads.items())},
               "readers": {name: sorted(values) for name, values in sorted(readers.items())},
               "imports": {path: sorted(values) for path, values in sorted(imports.items())},
               "unit_imports": {path: sorted(values) for path, values in sorted(unit_imports.items())},
@@ -4190,10 +4299,13 @@ def main(argv=None) -> int:
     report: dict = {}
     # The candidate's copy of the planner config (the action reads the base copy: --config <base>/<config>).
     policy = posixpath.normpath(os.path.relpath(repo / a.config, manifest_root))
+    path_reads: dict = {}
     deps, readers = scan(repo, cfg, manifest_root=manifest_root, revision=a.revision, report=report, policy_files=(policy,),
-                         mention_revisions=((a.base_repo or a.repo, a.base_revision),) if a.base_revision else ())
+                         mention_revisions=((a.base_repo or a.repo, a.base_revision),) if a.base_revision else (),
+                         path_reads=path_reads)
     if a.mode == "derive":
         print(json.dumps({"deps": {k: sorted(v) for k, v in sorted(deps.items())},
+                          "path_reads": {k: sorted(v) for k, v in sorted(path_reads.items())},
                           "readers": {k: sorted(v) for k, v in sorted(readers.items())},
                           "imports": report["imports"], "unit_imports": report["unit_imports"]}, indent=1))
         return 0
@@ -4201,7 +4313,8 @@ def main(argv=None) -> int:
     reasons: dict[str, list[str]] = {}
     assessment = assess(pkgs, cfg, deps, readers, revision=a.revision, config_path=repo / a.config,
                         imports=report["imports"], computed_unused=report["computed_imports_unused"],
-                        unit_imports=report["unit_imports"], mentions=report["mentions"], backstop_reasons=reasons)
+                        unit_imports=report["unit_imports"], mentions=report["mentions"], backstop_reasons=reasons,
+                        path_reads=path_reads)
     failures, stale = assessment["failures"], assessment["stale"]
     if a.out_json:
         Path(a.out_json).write_text(json.dumps(assessment, sort_keys=True) + "\n")
@@ -4212,7 +4325,8 @@ def main(argv=None) -> int:
     for path, whys in sorted(reasons.items()):
         for why in whys:  # one line per reason: a reason itself may hold "; "
             print(f"BACKSTOP {path} plans FULL: {why}")
-    print(f"edges: {sum(len(v) for v in deps.values())} reads between {len(deps)} packages; "
+    print(f"edges: {sum(len(v) for v in deps.values())} reads between {len(deps)} packages, "
+          f"{sum(len(v) for v in path_reads.values())} path reads; "
           f"{len(failures)} undeclared, {len(stale)} stale, {len(assessment['backstop_full'])} backstop FULL")
     return 1 if failures else 0
 

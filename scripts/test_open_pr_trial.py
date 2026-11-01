@@ -96,6 +96,11 @@ class Trial(unittest.TestCase):
             with self.subTest(cmd=cmd):
                 self.assertIsNotNone(T.repo_code_reason(cmd))
         self.assertIsNotNone(T.repo_code_reason("python3 -c 'import gate'"), "inline code imports from the cwd")
+        for cmd in ("echo $(./x)", "echo `./x`", "/usr/bin/test ${X:-$(./x)}", "/bin/sh -c 'echo $(ls)'"):
+            with self.subTest(cmd=cmd):
+                self.assertIn("shell substitution", T.repo_code_reason(cmd) or "")
+        self.assertIsNone(T.repo_code_reason('/usr/bin/python3 -I /opt/gate/check.py check --base "$TRIAL_BASE"'),
+                          "a bare $VAR is a plain expansion")
         for cmd in ("nice -n 10 /usr/bin/python3 -B /opt/gate/check.py check --worktree", "test ! -e RED"):
             with self.subTest(cmd=cmd):
                 self.assertIsNone(T.repo_code_reason(cmd))

@@ -64,6 +64,12 @@ def git(cwd, *args, check=True, timeout=600):
 
 def repo_code_reason(cmd: str) -> str | None:
     """Why `cmd` would execute the trial tree's own code, or None when it only runs tools given by absolute path."""
+    # The shell runs a substitution's own command in the trial tree (`echo $(./x)`, a backtick), and `${...}` can
+    # expand into one; shlex sees only the outer word, so these are refused whole (root's #64 delta LOW). A bare
+    # `$TRIAL_BASE` is a plain expansion and stays allowed.
+    sub = re.search(r"\$\(|`|\$\{", cmd)
+    if sub:
+        return f"`{sub.group()}` is a shell substitution, which runs a command the trial tree can supply"
     try:
         tokens = shlex.split(cmd)
     except ValueError:

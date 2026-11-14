@@ -1,23 +1,33 @@
 # Release assets pinned for Vagary Labs CI: one per line, `<tool> <version> <url> <sha256>`.
 # The sha256 is that of the downloaded FILE at <url>, taken from the project's own checksum file for that
 # release. Feed a line to actions/fetch-release-asset (README.md there shows how).
-# restic: SHA256SUMS of v0.18.1
+# restic: SHA256SUMS of v0.18.1. Its SHA256SUMS.asc VERIFIED 2026-11-15 by cli: good GPG signature by key
+# CF8F18F2844575973F79D4E191A6868BD3F7A907, the fingerprint restic's own doc/020_installation.rst names at v0.18.1; the pin
+# equals its line (throwaway keyring).
 restic 0.18.1 https://github.com/restic/restic/releases/download/v0.18.1/restic_0.18.1_linux_amd64.bz2 680838f19d67151adba227e1570cdd8af12c19cf1735783ed1ba928bc41f363d
-# prometheus (promtool): sha256sums.txt of v3.11.2
+# prometheus (promtool): sha256sums.txt of v3.11.2. The release publishes NO signature over it (asset list read 2026-11-15).
 prometheus 3.11.2 https://github.com/prometheus/prometheus/releases/download/v3.11.2/prometheus-3.11.2.linux-amd64.tar.gz f643ea1ee90d109329302d27bddb1fb2e52655b1fa84e9e26f9a6f340da144a6
-# cosign: cosign_checksums.txt of v2.5.2 (its keyless .sig/.pem over the checksum file NOT verified here)
+# cosign: cosign_checksums.txt of v2.5.2. Its cosign_checksums.txt-keyless.sig/.pem VERIFIED 2026-11-15 by cli at pin time (cosign v3.0.6 verify-blob, Rekor online): the pin equals a line of the signed file;
+# identity keyless@projectsigstore.iam.gserviceaccount.com, issuer https://accounts.google.com.
 # source: https://github.com/sigstore/cosign/releases/download/v2.5.2/cosign_checksums.txt
 cosign 2.5.2 https://github.com/sigstore/cosign/releases/download/v2.5.2/cosign-linux-amd64 bcfeae05557a9f313ee4392d2f335d0ff69ebbfd232019e3736fb04999fe1734
-# cosign: cosign_checksums.txt of v3.0.6 (its .sigstore.json bundle over the checksum file NOT verified here)
+# cosign: cosign_checksums.txt of v3.0.6. Its cosign_checksums.txt.sigstore.json bundle VERIFIED 2026-11-15 by cli at pin time (cosign v3.0.6 verify-blob, Rekor online): the pin equals a line of the signed file;
+# identity keyless@projectsigstore.iam.gserviceaccount.com, issuer https://accounts.google.com.
 # source: https://github.com/sigstore/cosign/releases/download/v3.0.6/cosign_checksums.txt
 cosign 3.0.6 https://github.com/sigstore/cosign/releases/download/v3.0.6/cosign-linux-amd64 c956e5dfcac53d52bcf058360d579472f0c1d2d9b69f55209e256fe7783f4c74
-# gitleaks: gitleaks_8.30.1_checksums.txt of v8.30.1
+# gitleaks: gitleaks_8.30.1_checksums.txt of v8.30.1. The release publishes NO signature over it (asset list read
+# 2026-11-15); both pins equal its lines. One line per runner arch.
 # source: https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_checksums.txt
 gitleaks 8.30.1 https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
-# syft: syft_1.46.0_checksums.txt of v1.46.0 (its .sig/.pem over the checksum file NOT verified here)
+gitleaks 8.30.1 https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_arm64.tar.gz e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
+# syft: syft_1.46.0_checksums.txt of v1.46.0. Its .sig/.pem VERIFIED 2026-11-15 by cli at pin time (cosign v3.0.6 verify-blob, Rekor online): the pin equals a line of the signed file;
+# identity https://github.com/anchore/syft/.github/workflows/release.yaml@refs/heads/main, issuer
+# https://token.actions.githubusercontent.com.
 # source: https://github.com/anchore/syft/releases/download/v1.46.0/syft_1.46.0_checksums.txt
 syft 1.46.0 https://github.com/anchore/syft/releases/download/v1.46.0/syft_1.46.0_linux_amd64.tar.gz d654f678b709eb53c393d38519d5ed7d2e57205529404018614cfefa0fb2b5ca
-# trufflehog: trufflehog_3.97.0_checksums.txt of v3.97.0 (its .sig/.pem over the checksum file NOT verified here)
+# trufflehog: trufflehog_3.97.0_checksums.txt of v3.97.0. Its .sig/.pem VERIFIED 2026-11-15 by cli at pin time (cosign v3.0.6 verify-blob, Rekor online): the pin equals a line of the signed file;
+# identity https://github.com/trufflesecurity/trufflehog/.github/workflows/release.yml@refs/tags/v3.97.0, issuer
+# https://token.actions.githubusercontent.com.
 # source: https://github.com/trufflesecurity/trufflehog/releases/download/v3.97.0/trufflehog_3.97.0_checksums.txt
 trufflehog 3.97.0 https://github.com/trufflesecurity/trufflehog/releases/download/v3.97.0/trufflehog_3.97.0_linux_amd64.tar.gz 62224de2f9dd7cd418800feb953760a302ed2f82a7c547fe1146a4874fb179e4
 # shellcheck: the release publishes no checksum file, so this pin is trust-on-first-use, recorded 2026-10-13
@@ -26,7 +36,8 @@ shellcheck 0.11.0 https://github.com/koalaman/shellcheck/releases/download/v0.11
 # lychee: the release publishes no checksum file, so this pin is trust-on-first-use, recorded 2026-10-13
 # source: tofu: gh digest + 2 independent fetches (GitHub release-asset digest; Mac workstation; vl-bridge VM), all three agreed
 lychee 0.23.0 https://github.com/lycheeverse/lychee/releases/download/lychee-v0.23.0/lychee-x86_64-unknown-linux-gnu.tar.gz 1fcb6ccf10d04c22b8c5873c5b9cb7be32ee7423e12169d6f1a79a6f1962ef81
-# actionlint: official actionlint_1.7.7_checksums.txt of v1.7.7; downloaded archive verified against this pin
+# actionlint: official actionlint_1.7.7_checksums.txt of v1.7.7; downloaded archive verified against this pin. The release
+# publishes NO signature over the checksum file (asset list read 2026-11-15).
 # source: https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_checksums.txt
 actionlint 1.7.7 https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz 023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757
 # zizmor: the GitHub release's recorded asset digest for v1.31.1 (the release publishes no checksum file; the API's
@@ -42,3 +53,8 @@ scorecard 5.6.0 https://github.com/ossf/scorecard/releases/download/v5.6.0/score
 # source: https://api.github.com/repos/ast-grep/ast-grep/releases/tags/0.42.1 (assets[].digest)
 ast-grep 0.42.1 https://github.com/ast-grep/ast-grep/releases/download/0.42.1/app-x86_64-unknown-linux-gnu.zip 5de8b87cba67fc8dc3e239d54b6484802ad745a7ae3de76be4fe89661dc52657
 ast-grep 0.42.1 https://github.com/ast-grep/ast-grep/releases/download/0.42.1/app-aarch64-unknown-linux-gnu.zip 3ba383839044cf9817929435f5ce0027f91d06931e8efb32d942e58d73d92be5
+# trivy: trivy_0.70.0_checksums.txt of v0.70.0. Its trivy_0.70.0_checksums.txt.sigstore.json bundle VERIFIED 2026-11-15 by cli at pin time (cosign v3.0.6 verify-blob, Rekor online): the pin equals a line of the signed file;
+# identity https://github.com/aquasecurity/trivy/.github/workflows/reusable-release.yaml@refs/tags/v0.70.0, issuer
+# https://token.actions.githubusercontent.com. Staged on the CI hosts at /opt/vl-tools/trivy/v0.70.0/ (vps-ansible #1348).
+# source: https://github.com/aquasecurity/trivy/releases/download/v0.70.0/trivy_0.70.0_checksums.txt
+trivy 0.70.0 https://github.com/aquasecurity/trivy/releases/download/v0.70.0/trivy_0.70.0_Linux-64bit.tar.gz 8b4376d5d6befe5c24d503f10ff136d9e0c49f9127a4279fd110b727929a5aa9

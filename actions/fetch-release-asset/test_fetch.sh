@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests for fetch.sh. curl and mv are stubbed on PATH; every case runs in its own temp root with its own
-# RUNNER_TOOL_CACHE, RUNNER_TEMP and GITHUB_OUTPUT, so the suite never touches a real runner's shared cache.
+# VL_TOOLS_ROOT, RUNNER_TOOL_CACHE, RUNNER_TEMP and GITHUB_OUTPUT, so the suite never touches a real host's
+# staged assets or a real runner's shared cache.
 # Also lints the repository's release-assets.lock. Run: bash actions/fetch-release-asset/test_fetch.sh
 set -euo pipefail
 
@@ -8,6 +9,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 script="$here/fetch.sh"
 lock="$here/../../release-assets.lock"
 real_mv=$(command -v mv)
+real_cp=$(command -v cp)
 
 pass=0
 fail=0
@@ -19,6 +21,7 @@ check() { # check <description> <command...>
   if "$@"; then ok "$d"; else bad "$d"; fi
 }
 contains() { grep -qF -- "$2" "$1"; }
+not_contains() { ! grep -qF -- "$2" "$1"; }
 
 sha_of() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi
@@ -49,6 +52,16 @@ printf '%s\n' "\$*" >>"\$STUB_MV_LOG"
 exec "$real_mv" "\$@"
 EOF
 chmod +x "$stubs/curl" "$stubs/mv"
+swap="$suite/stubs-swap"
+mkdir -p "$swap"
+cat >"$swap/cp" <<EOF
+#!/usr/bin/env bash
+# Stub cp: run the real cp; when the source is \$STUB_CP_SWAP_SRC, overwrite that source with
+# \$STUB_CP_SWAP_BODY right after, as a concurrent writer would between the copy and any later read.
+"$real_cp" "\$@" || exit
+if [ "\$#" = 2 ] && [ "\$1" = "\${STUB_CP_SWAP_SRC-}" ]; then "$real_cp" "\$STUB_CP_SWAP_BODY" "\$1"; fi
+EOF
+chmod +x "$swap/cp"
 
 good="$suite/good.bin"
 evil="$suite/evil.bin"
@@ -60,10 +73,12 @@ version=0.18.1
 asset=restic_0.18.1_linux_amd64.bz2
 url="https://github.com/restic/restic/releases/download/v0.18.1/$asset?x=1#frag"
 
-# new_case <name>: fresh root; sets T, CACHE, ENTRY, DEST, OUT, CURL_LOG, MV_LOG.
+# new_case <name>: fresh root; sets T, STAGED_ROOT, STAGED, CACHE, ENTRY, DEST, OUT, CURL_LOG, MV_LOG.
 new_case() {
   T="$suite/$1"
   mkdir -p "$T/temp"
+  STAGED_ROOT="$T/vl-tools"
+  STAGED="$STAGED_ROOT/$tool/v$version/$asset"
   CACHE="$T/toolcache"
   ENTRY="$CACHE/$tool/$version/$asset"
   DEST="$T/out/sub/restic.bz2"
@@ -78,7 +93,7 @@ run_fetch() {
   shift
   LOG="$T/run.log"
   set +e
-  env PATH="$stubs:$PATH" RUNNER_TOOL_CACHE="$CACHE" RUNNER_TEMP="$T/temp" GITHUB_OUTPUT="$OUT" \
+  env PATH="$stubs:$PATH" VL_TOOLS_ROOT="$STAGED_ROOT" RUNNER_TOOL_CACHE="$CACHE" RUNNER_TEMP="$T/temp" GITHUB_OUTPUT="$OUT" \
     STUB_CURL_LOG="$CURL_LOG" STUB_CURL_BODY="$body" STUB_MV_LOG="$MV_LOG" \
     ASSET_TOOL="$tool" ASSET_VERSION="$version" ASSET_URL="$url" ASSET_SHA256="$want" ASSET_DEST="$DEST" \
     "$@" bash "$script" >"$LOG" 2>&1
@@ -102,6 +117,83 @@ check "hit: curl not called" [ "$(curl_calls)" = 0 ]
 check "hit: dest has the verified bytes" same_as "$DEST" "$good"
 check "hit: output path=dest" contains "$OUT" "path=$DEST"
 check "hit: output source=cache-hit" contains "$OUT" "source=cache-hit"
+
+echo "# staged asset: read before the cache, never rewritten"
+# shellcheck disable=SC2016 # the script's own text, matched unexpanded
+check "staged: the default staged root is /opt/vl-tools" contains "$script" 'staged="${VL_TOOLS_ROOT:-/opt/vl-tools}/$tool/v${version#v}/$base"'
+new_case staged-hit
+mkdir -p "$(dirname "$STAGED")" "$(dirname "$ENTRY")"
+cp "$good" "$STAGED"
+cp "$evil" "$ENTRY" # a bad cache entry must not be reached, read or rewritten
+run_fetch "$evil"   # a download would deliver tampered bytes and fail the step
+check "staged hit: exit 0" [ "$RC" = 0 ]
+check "staged hit: logs the staged path" contains "$LOG" "release-asset: staged hit $STAGED"
+check "staged hit: curl not called" [ "$(curl_calls)" = 0 ]
+check "staged hit: dest has the verified bytes" same_as "$DEST" "$good"
+check "staged hit: output source=staged" contains "$OUT" "source=staged"
+check "staged hit: output path=dest" contains "$OUT" "path=$DEST"
+check "staged hit: staged file unchanged" same_as "$STAGED" "$good"
+check "staged hit: cache entry untouched" same_as "$ENTRY" "$evil"
+check "staged hit: no mv" [ ! -s "$MV_LOG" ]
+check "staged hit: private temp dir removed" [ -z "$(ls -A "$T/temp")" ]
+new_case staged-bad
+mkdir -p "$(dirname "$STAGED")"
+cp "$evil" "$STAGED"
+run_fetch "$good"
+check "staged mismatch: exit 0" [ "$RC" = 0 ]
+check "staged mismatch: ::warning:: with have, want and the path" \
+  contains "$LOG" "::warning::release-asset: staged asset sha mismatch (have $(sha_of "$evil"), want $want) at $STAGED, not used"
+check "staged mismatch: curl called exactly once" [ "$(curl_calls)" = 1 ]
+check "staged mismatch: dest has the verified bytes" same_as "$DEST" "$good"
+check "staged mismatch: output source=downloaded" contains "$OUT" "source=downloaded"
+check "staged mismatch: staged file never rewritten" same_as "$STAGED" "$evil"
+check "staged mismatch: the cache is still written" contains "$LOG" "release-asset: cache written $ENTRY"
+new_case staged-swap
+mkdir -p "$(dirname "$STAGED")"
+cp "$good" "$STAGED"
+run_fetch "$evil" PATH="$swap:$stubs:$PATH" STUB_CP_SWAP_SRC="$STAGED" STUB_CP_SWAP_BODY="$evil"
+check "staged swap: exit 0" [ "$RC" = 0 ]
+check "staged swap: control, the staged file was overwritten after the copy" same_as "$STAGED" "$evil"
+check "staged swap: dest has the bytes that were hashed, not the overwritten file" same_as "$DEST" "$good"
+check "staged swap: output source=staged" contains "$OUT" "source=staged"
+new_case staged-v-version
+mkdir -p "$(dirname "$STAGED")"
+cp "$good" "$STAGED"
+run_fetch "$evil" ASSET_VERSION="v$version" # the caller writes the v itself: the same staged directory, not vv
+check "staged, version given with its v: exit 0" [ "$RC" = 0 ]
+check "staged, version given with its v: staged hit at v<version>, not vv" contains "$LOG" "release-asset: staged hit $STAGED"
+check "staged, version given with its v: curl not called" [ "$(curl_calls)" = 0 ]
+new_case staged-bad-cache-hit
+mkdir -p "$(dirname "$STAGED")" "$(dirname "$ENTRY")"
+cp "$evil" "$STAGED"
+cp "$good" "$ENTRY"
+run_fetch "$evil"
+check "staged mismatch, cache good: exit 0" [ "$RC" = 0 ]
+check "staged mismatch, cache good: output source=cache-hit" contains "$OUT" "source=cache-hit"
+check "staged mismatch, cache good: curl not called" [ "$(curl_calls)" = 0 ]
+check "staged mismatch, cache good: dest has the verified bytes" same_as "$DEST" "$good"
+new_case staged-dir
+mkdir -p "$STAGED" # a directory where the file belongs: not readable as the asset
+run_fetch "$good"
+check "staged directory: exit 0" [ "$RC" = 0 ]
+check "staged directory: reported unreadable" contains "$LOG" "staged asset sha mismatch (have unreadable, want $want)"
+check "staged directory: output source=downloaded" contains "$OUT" "source=downloaded"
+new_case staged-other-version
+mkdir -p "$STAGED_ROOT/$tool/v0.18.0" "$STAGED_ROOT/$tool/$version"
+cp "$good" "$STAGED_ROOT/$tool/v0.18.0/$asset" # another version's directory
+cp "$good" "$STAGED_ROOT/$tool/$version/$asset" # no v prefix: not the staged layout
+run_fetch "$good"
+check "staged layout: only <tool>/v<version>/<basename> is read" contains "$OUT" "source=downloaded"
+check "staged layout: nothing reported for an absent staged file" not_contains "$LOG" "release-asset: staged"
+
+new_case cache-swap
+mkdir -p "$(dirname "$ENTRY")"
+cp "$good" "$ENTRY"
+run_fetch "$evil" PATH="$swap:$stubs:$PATH" STUB_CP_SWAP_SRC="$ENTRY" STUB_CP_SWAP_BODY="$evil"
+check "cache swap: exit 0" [ "$RC" = 0 ]
+check "cache swap: control, the entry was overwritten after the copy" same_as "$ENTRY" "$evil"
+check "cache swap: dest has the bytes that were hashed, not the overwritten entry" same_as "$DEST" "$good"
+check "cache swap: output source=cache-hit" contains "$OUT" "source=cache-hit"
 
 echo "# cache entry with the wrong sha: miss, refetch, overwrite"
 new_case mismatch
@@ -146,6 +238,7 @@ check "readonly: exit 0" [ "$RC" = 0 ]
 check "readonly: logs the skipped cache write" contains "$LOG" "release-asset: cache not writable ($CACHE/$tool/$version), skipping cache write"
 check "readonly: dest has the verified bytes" same_as "$DEST" "$good"
 check "readonly: output source=downloaded" contains "$OUT" "source=downloaded"
+check "readonly: no staged file, nothing about staging logged" not_contains "$LOG" "release-asset: staged"
 
 if [ "$(id -u)" != 0 ]; then
   echo "# unreadable cache entry: a miss, not an error"

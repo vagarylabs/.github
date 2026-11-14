@@ -1,8 +1,9 @@
 # fetch-release-asset
 
 Fetches one GitHub release asset, verified against a sha256 pinned in the caller's repository. It serves
-the file from the runner's shared tool cache when the cache holds a verified copy. Otherwise it downloads
-the file with resumable retries and caches it for the next job.
+the file from the host's staged copy when that copy is verified, then from the runner's shared tool cache
+when the cache holds a verified copy. Otherwise it downloads the file with resumable retries and caches it
+for the next job.
 
 Why it exists: on 2026-10-12, `release-assets.githubusercontent.com` served 10-90 KB/s from every vantage
 point while other hosts were fast. Downloading per job then outran the job: promtool (150 MB) needed 30-80
@@ -37,10 +38,26 @@ runs, so its own code must be pinned the same way the asset is.
 | Output | Meaning |
 |---|---|
 | `path` | The verified file (equal to `dest`) |
-| `source` | `cache-hit` or `downloaded` |
+| `source` | `staged`, `cache-hit` or `downloaded` |
 
 Invalid inputs are refused before anything touches the filesystem or the network. That covers a path
 traversal in `tool`/`version`, a sha256 that is not 64 lowercase hex, and a URL that is not https.
+
+## Staged assets
+
+The CI bridge and builder hosts stage pinned assets read-only at
+`${VL_TOOLS_ROOT:-/opt/vl-tools}/<tool>/v<version>/<url basename, query stripped>` (vps-ansible #1348). The
+version directory carries one `v` before the version as the lock file writes it, so `trivy 0.70.0` is read
+from `/opt/vl-tools/trivy/v0.70.0/`. A caller that passes the version with its own `v` (`v0.70.0`) reads the
+same directory; one leading `v` is dropped before the staged path is built, never for the cache path. The host's configuration owns that directory; no job writes to it.
+
+1. **Staged hit.** If the file exists and its sha256 equals the pin, it is copied to `dest`. As with the
+   cache, the file is copied to a private file and that copy is hashed. Log: `release-asset: staged hit <path>`.
+2. **Staged file with the wrong sha256, or one that cannot be read, is not used.** The step emits
+   `::warning::release-asset: staged asset sha mismatch (have X, want Y) at <path>, not used` and goes on to
+   the cache. The staged file is never rewritten. A wrong file under a pinned name on a host is that host's
+   configuration to fix, and the warning names it.
+3. No staged file (hosted runners, or a tool the host does not stage): nothing is logged and the cache decides.
 
 ## Cache semantics
 
@@ -66,7 +83,8 @@ On the CI bridge runners that directory is shared by every runner user (docker g
    fails the job.
 6. The verified file is copied to `dest`.
 
-The cache is an accelerator, not a trust root: every delivery is checked against the caller's pin.
+The staged copy and the cache are accelerators, not trust roots: every delivery is checked against the
+caller's pin.
 
 ## The lock file
 
@@ -96,8 +114,12 @@ A caller can keep its own lock file in the same format and read a line into the 
 ## Tests
 
 `bash actions/fetch-release-asset/test_fetch.sh` runs `fetch.sh` with `curl` and `mv` stubbed on `PATH`.
-Each case uses its own private tool cache. The tests cover:
+Each case uses its own private staged root and tool cache. The tests cover:
 
+- a staged hit, which is read before the cache and calls no download;
+- a staged sha mismatch, a staged directory, and a file outside the `v<version>` layout, which all fall
+  through to the cache or the download and leave the staged file as it was;
+- a staged file or cache entry overwritten right after it is copied, where `dest` still holds the hashed bytes;
 - a cache hit;
 - a cache sha mismatch, which refetches and overwrites the entry;
 - a download sha mismatch, which is fatal and writes nothing;

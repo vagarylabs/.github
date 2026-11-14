@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# fetch-release-asset: deliver one pinned release asset to DEST, from the runner's shared tool cache when it
-# holds a verified copy, else by a resumable download. Called by action.yml; runnable on its own for tests.
+# fetch-release-asset: deliver one pinned release asset to DEST, from the host's staged copy when it holds a
+# verified one, else from the runner's shared tool cache when it holds a verified copy, else by a resumable
+# download. Called by action.yml; runnable on its own for tests.
 #
 # Environment (all required except ASSET_MAX_TIME):
 #   ASSET_TOOL, ASSET_VERSION  cache path components, [A-Za-z0-9._+-]+ and no '..'
@@ -8,10 +9,12 @@
 #   ASSET_SHA256               64 lowercase hex: the sha256 of the downloaded FILE, pinned by the caller
 #   ASSET_DEST                 path to write the verified file to
 #   ASSET_MAX_TIME             curl --max-time in seconds (default 300)
-# Optional: RUNNER_TOOL_CACHE (default /opt/hostedtoolcache), RUNNER_TEMP, GITHUB_OUTPUT.
+# Optional: VL_TOOLS_ROOT (default /opt/vl-tools), RUNNER_TOOL_CACHE (default /opt/hostedtoolcache),
+# RUNNER_TEMP, GITHUB_OUTPUT.
 #
-# Order: cache hit -> copy. Cache entry with the wrong sha -> a miss, refetch and overwrite it. Download with
-# the wrong sha -> fatal, nothing written. Cache write failure (e.g. hosted runner) -> skipped, never fatal.
+# Order: staged hit -> copy. Staged file with the wrong sha -> passed over with a warning, never rewritten.
+# Cache hit -> copy. Cache entry with the wrong sha -> a miss, refetch and overwrite it. Download with the
+# wrong sha -> fatal, nothing written. Cache write failure (e.g. hosted runner) -> skipped, never fatal.
 set -euo pipefail
 
 say() { printf 'release-asset: %s\n' "$*"; }
@@ -55,6 +58,8 @@ sha_of() {
   printf '%s\n' "${out%% *}"
 }
 
+# The staged layout always writes one v before the version; a caller that passes v8.30.1 means the same directory.
+staged="${VL_TOOLS_ROOT:-/opt/vl-tools}/$tool/v${version#v}/$base"
 cache_dir="${RUNNER_TOOL_CACHE:-/opt/hostedtoolcache}/$tool/$version"
 entry="$cache_dir/$base"
 
@@ -73,6 +78,24 @@ deliver() { # $1 = verified file in $work, $2 = source
     printf 'path=%s\nsource=%s\n' "$dest" "$2" >>"$GITHUB_OUTPUT"
   fi
 }
+
+# --- (0) Staged asset. The CI hosts stage pinned assets at <VL_TOOLS_ROOT>/<tool>/v<version>/<url basename>,
+# owned by the host's configuration, not by any job (vps-ansible #1348). Like the cache, the file is copied to
+# a private file and THAT copy is hashed. A staged file with the wrong sha, or one that cannot be read, is
+# never delivered and never rewritten: it is reported and the cache and download path decide. --------------
+if [ -e "$staged" ]; then
+  have=""
+  if cp "$staged" "$work/staged" 2>/dev/null; then
+    have=$(sha_of "$work/staged" 2>/dev/null) || have=""
+  fi
+  if [ "$have" = "$want" ]; then
+    deliver "$work/staged" staged
+    say "staged hit $staged"
+    exit 0
+  fi
+  printf '::warning::release-asset: staged asset sha mismatch (have %s, want %s) at %s, not used\n' \
+    "${have:-unreadable}" "$want" "$staged"
+fi
 
 # --- (a)/(b) Cache lookup. The entry is copied to a private file and THAT copy is hashed, so a concurrent
 # overwrite between check and copy cannot deliver unverified bytes. ------------------------------------------

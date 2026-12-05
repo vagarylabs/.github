@@ -147,7 +147,10 @@ MAIN_EDGES_BLOB = "5449e5f68aa251ef8a66db44316cad70af8e21e4"
 MAIN_EDGES_PATH = "actions/change-impact-plan/edges.py"
 # Root's B1 and S5 of dotgithub-86 (ruling 09:03, 2026-11-12): ONE date. Every pin's `until` must EQUAL it, so no pin
 # carries its own later date; the expiry is judged against the real UTC date (test_review_vector_closed_lists_hold).
-KNOWN_FAIL_OPEN_UNTIL = "2026-11-28"
+# Re-ruled by root on 2026-12-05 (board root 59820 and root 59822): the date was 2026-11-28 and expired, turning the
+# REQUIRED planner-tests red on every .github PR. It moves to 2026-12-09, the day cli's closure of these gaps is due
+# (owner cli, 2026-12-09 18:00 IST), so it stays the forcing function and expires the moment that work is late.
+KNOWN_FAIL_OPEN_UNTIL = "2026-12-09"
 
 # Root's R4 of R6-1 (17:51 2026-11-12): a suite red by design hides a new red, so the designed-red set is closed and
 # compared BY NAME. Each test below collects the labels whose judgement failed and asserts that set EQUALS its entry

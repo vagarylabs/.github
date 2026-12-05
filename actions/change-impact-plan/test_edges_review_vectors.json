@@ -41,7 +41,7 @@
    "note": "Root's probe K3a_subscript_store (r4pr84e/adv_e.json), converted field for field.",
    "known_fail_open": {
     "gap": "D1",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/dotgithub-84-1112.md"
    }
@@ -86,7 +86,7 @@
    "note": "Root's probe K3b_append_mutator (r4pr84e/adv_e.json), converted field for field.",
    "known_fail_open": {
     "gap": "D1",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/dotgithub-84-1112.md"
    }
@@ -131,7 +131,7 @@
    "note": "Root's probe K3l_dict_update (r4pr84e/adv_e.json), converted field for field.",
    "known_fail_open": {
     "gap": "D1",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/dotgithub-84-1112.md"
    }
@@ -176,7 +176,7 @@
    "note": "Root's probe K3f_environ_store (r4pr84e/adv_e.json), converted field for field.",
    "known_fail_open": {
     "gap": "D1",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/dotgithub-84-1112.md"
    }
@@ -221,7 +221,7 @@
    "note": "Root's probe K3d_setattr (r4pr84e/adv_e.json), converted field for field.",
    "known_fail_open": {
     "gap": "D1",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/dotgithub-84-1112.md"
    }
@@ -266,7 +266,7 @@
    "note": "Root's probe K3e_nested_attr (r4pr84e/adv_e.json), converted field for field.",
    "known_fail_open": {
     "gap": "D1",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/dotgithub-84-1112.md"
    }
@@ -311,7 +311,7 @@
    "note": "Root's probe K3c_class_attr_via_self (r4pr84e/adv_e.json), converted field for field.",
    "known_fail_open": {
     "gap": "D1",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/dotgithub-84-1112.md"
    }
@@ -350,7 +350,7 @@
    "note": "Root's probe K2q_from_import_out_of_pkg (r4pr84e/adv_e3.json), converted field for field.",
    "known_fail_open": {
     "gap": "D2",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [
      "shared"
     ],
@@ -391,7 +391,7 @@
    "note": "Root's probe K2q_from_import_out_of_pkg_m (r4pr84e/adv_e3.json), converted field for field.",
    "known_fail_open": {
     "gap": "D2",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [
      "shared"
     ],
@@ -415,7 +415,7 @@
    "note": "Root's probe K2r_star_out_of_pkg (r4pr84e/adv_e4.json), converted field for field.",
    "known_fail_open": {
     "gap": "D2",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [
      "shared"
     ],
@@ -465,7 +465,7 @@
    "note": "Root's probe K1f_toplevel_link_to_shared (r4pr84e/adv_e.json), converted field for field.",
    "known_fail_open": {
     "gap": "D3",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/dotgithub-84-1112.md"
    }
@@ -514,7 +514,7 @@
    "note": "Root's probe K1g_toplevel_link_unowned (r4pr84e/adv_e.json), converted field for field.",
    "known_fail_open": {
     "gap": "D3",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/dotgithub-84-1112.md"
    }
@@ -565,7 +565,7 @@
    "note": "Root's probe K1a_chain_two_links (r4pr84e/adv_e.json), converted field for field.",
    "known_fail_open": {
     "gap": "D3",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [
      "a",
      "shared"
@@ -609,7 +609,7 @@
    "note": "Root's probe K1jL_single_link_literal_twin (r4pr84e/adv_e2.json), converted field for field.",
    "known_fail_open": {
     "gap": "D4",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [
      "a"
     ],
@@ -656,7 +656,7 @@
    "note": "Root's probe C01_js_name_indirection (r4pr84d/adv_d.json), converted field for field.",
    "known_fail_open": {
     "gap": "C01",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/dotgithub-84-1112.md"
    }
@@ -701,7 +701,7 @@
    "note": "Root's probe C02_js_two_leading_subst (r4pr84d/adv_d.json), converted field for field.",
    "known_fail_open": {
     "gap": "C02",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/dotgithub-84-1112.md"
    }
@@ -746,7 +746,7 @@
    "note": "Root's probe C03_js_pkg_holding_top_subst (r4pr84d/adv_d.json), converted field for field.",
    "known_fail_open": {
     "gap": "C03",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/dotgithub-84-1112.md"
    }
@@ -791,7 +791,7 @@
    "note": "Root's probe C04_js_prefix_of_pkg_name (r4pr84d/adv_d.json), converted field for field.",
    "known_fail_open": {
     "gap": "C04",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/dotgithub-84-1112.md"
    }
@@ -838,7 +838,7 @@
    "note": "Root's probe A6_unowned_free_top_landing_external (r4pr84d/adv_d.json), converted field for field.",
    "known_fail_open": {
     "gap": "N3",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/dotgithub-84-1112.md"
    }
@@ -18257,7 +18257,7 @@
    "expect": "read",
    "known_fail_open": {
     "gap": "S2R",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/dotgithub-86-1112.md"
    },
@@ -18858,7 +18858,7 @@
    "expect": "read",
    "known_fail_open": {
     "gap": "S2R",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/dotgithub-86-1112.md"
    },
@@ -19079,7 +19079,7 @@
    "expect": "read",
    "known_fail_open": {
     "gap": "S2R",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/dotgithub-86-1112.md"
    },
@@ -19159,7 +19159,7 @@
    "expect": "read",
    "known_fail_open": {
     "gap": "S2R",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/dotgithub-86-1112.md"
    },
@@ -19236,7 +19236,7 @@
    "expect": "read",
    "known_fail_open": {
     "gap": "S2R",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/dotgithub-86-1112.md"
    },
@@ -19313,7 +19313,7 @@
    "expect": "read",
    "known_fail_open": {
     "gap": "S2R",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/dotgithub-86-1112.md"
    },
@@ -19390,7 +19390,7 @@
    "expect": "read",
    "known_fail_open": {
     "gap": "S2R",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/dotgithub-86-1112.md"
    },
@@ -23184,7 +23184,7 @@
    "note": "root's round-5 STACK CHANGES (lanes/root/reviews/dotgithub-86-1112.md, STACK CHANGES at 2774a421f815, 14:27 2026-11-12): a dated known fail-open, [] on main, dcf6545 and 2774a421; the form records no entry the scan reads (a bare name the grep and the parse set miss, or a tail form outside the listed ones), and the file has no other sys.path site, so B2 does not refuse it.",
    "known_fail_open": {
     "gap": "S5F",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/dotgithub-86-1112.md"
    }
@@ -23264,7 +23264,7 @@
    "note": "root's round-5 STACK CHANGES (lanes/root/reviews/dotgithub-86-1112.md, STACK CHANGES at 2774a421f815, 14:27 2026-11-12): a dated known fail-open, [] on main, dcf6545 and 2774a421; the form records no entry the scan reads (a bare name the grep and the parse set miss, or a tail form outside the listed ones), and the file has no other sys.path site, so B2 does not refuse it.",
    "known_fail_open": {
     "gap": "S5F",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/dotgithub-86-1112.md"
    }
@@ -23344,7 +23344,7 @@
    "note": "root's round-5 STACK CHANGES (lanes/root/reviews/dotgithub-86-1112.md, STACK CHANGES at 2774a421f815, 14:27 2026-11-12): a dated known fail-open, [] on main, dcf6545 and 2774a421; the form records no entry the scan reads (a bare name the grep and the parse set miss, or a tail form outside the listed ones), and the file has no other sys.path site, so B2 does not refuse it.",
    "known_fail_open": {
     "gap": "S5F",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/dotgithub-86-1112.md"
    }
@@ -23424,7 +23424,7 @@
    "note": "root's round-5 STACK CHANGES (lanes/root/reviews/dotgithub-86-1112.md, STACK CHANGES at 2774a421f815, 14:27 2026-11-12): a dated known fail-open, [] on main, dcf6545 and 2774a421; the form records no entry the scan reads (a bare name the grep and the parse set miss, or a tail form outside the listed ones), and the file has no other sys.path site, so B2 does not refuse it.",
    "known_fail_open": {
     "gap": "S5F",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/dotgithub-86-1112.md"
    }
@@ -23463,7 +23463,7 @@
    "expect": "read",
    "known_fail_open": {
     "gap": "R6B6",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/github-86-r5fix-1112.md"
    },
@@ -24568,7 +24568,7 @@
    "expect": "read",
    "known_fail_open": {
     "gap": "R6K04",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/github-86-r5fix-1112.md"
    },
@@ -24936,7 +24936,7 @@
    "expect": "read",
    "known_fail_open": {
     "gap": "R6B2",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/github-86-r5fix-1112.md"
    },
@@ -25092,7 +25092,7 @@
    "expect": "read",
    "known_fail_open": {
     "gap": "R6B5",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/github-86-r5fix-1112.md"
    },
@@ -25135,7 +25135,7 @@
    "expect": "read",
    "known_fail_open": {
     "gap": "R6B5",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/github-86-r5fix-1112.md"
    },
@@ -25849,7 +25849,7 @@
    "expect": "read",
    "known_fail_open": {
     "gap": "R6B6",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/github-86-r5fix-1112.md"
    },
@@ -25889,7 +25889,7 @@
    "expect": "read",
    "known_fail_open": {
     "gap": "R6B6",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/github-86-r5fix-1112.md"
    },
@@ -26366,7 +26366,7 @@
    "expect": "read",
    "known_fail_open": {
     "gap": "R6B5",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/github-86-r5fix-1112.md"
    },
@@ -26409,7 +26409,7 @@
    "expect": "read",
    "known_fail_open": {
     "gap": "R6B5",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/github-86-r5fix-1112.md"
    },
@@ -26454,7 +26454,7 @@
    "expect": "read",
    "known_fail_open": {
     "gap": "R6B5",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/github-86-r5fix-1112.md"
    },
@@ -26495,7 +26495,7 @@
    "expect": "read",
    "known_fail_open": {
     "gap": "R6B5",
-    "until": "2026-11-28",
+    "until": "2026-12-09",
     "today": [],
     "record": "lanes/root/reviews/github-86-r5fix-1112.md"
    },

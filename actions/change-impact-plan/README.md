@@ -20,7 +20,7 @@ The reader assessment must cover the configured reader directories and bind the 
 
 Planner 1.4 adds `source_answer` and `source_answer_meta` to every record; both are bound into `plan_id`.
 
-The known fail-open closure (root 59820 (a), 2026-12-06) closes every dated known fail-open of #84 and dotgithub-86: 41 review vectors that read below their truth. KNOWN_FAIL_OPEN is now empty and no vector carries a pin. Sixteen now read their truth: C01 and C02 (a JS template read through a name, and two leading substitutions), D3's K1a and K1g, D4 (a link's target credited), N3 (a landing outside every package is reached), and R6B5's U_P01 and U_P02 (an entry on or through a link is applied at its target). Twenty-five refuse at a named rule:
+The known fail-open closure (root 59820 (a), 2026-12-06) closes every dated known fail-open of #84 and dotgithub-86: 41 review vectors that read below their truth. KNOWN_FAIL_OPEN is now empty and no vector carries a pin. Eight now read their truth: C01 and C02 (a JS template read through a name, and two leading substitutions), D3's K1a and K1g, D4 (a link's target credited), N3 (a landing outside every package is reached), and R6B5's U_P01 and U_P02 (an entry on or through a link is applied at its target). Thirty-three refuse at a named rule:
 - C03 and C04: "names a package directory only in part".
 - D1: a value held in an object the file writes in place, in a parameter, or in an unassigned object.
 - D2: an import beside an assignment, or a later star import.

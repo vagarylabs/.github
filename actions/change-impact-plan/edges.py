@@ -1859,6 +1859,9 @@ IMPORTING_UNPARSED_EXT = frozenset({"mdx", "astro", "vue", "svelte"})
 # ESM import of a TypeScript file that way (`import "../../scripts/x.js"` loads scripts/x.ts).
 TS_SOURCES = {".js": (".ts", ".tsx", ".d.ts"), ".jsx": (".tsx",), ".mjs": (".mts", ".d.mts"), ".cjs": (".cts", ".d.cts")}
 COMPUTED_REACH = frozenset({"package", "external", "fixture"})
+# The leading part of a JS computed specifier that names no directory: `./`, `/`, and a run of substitutions ending in
+# `/`. A run, not one: `${a}${b}/packages/shared/m.mjs` lands in shared as `${a}/packages/...` does (root's C02 of #84).
+JS_LEADING = re.compile(r"^(?:\./|/|(?:\$\{[^}]*\})+/)+")
 # Every line a loader call can start on (loader_call_opens decides). A name bound to createRequire(...) lives in a file
 # that names createRequire, so that word finds its file.
 IMPORT_CALL_GREP = (r"(^|[^A-Za-z0-9_$.])(import|require)[[:space:]]*\(|(require|import\.meta)\.resolve[[:space:]]*\("
@@ -2587,8 +2590,9 @@ PY_IMPORT = re.compile(r"^\s*(?:from\s+([A-Za-z_]\w*)\s+import\b|import\s+([A-Za
 #     package: each module the package's Python files import by name that exists there is an edge, so its reads are
 #     credited (rule 2). The entry applies to every Python file of the package (a conftest.py entry serves all tests).
 #   - An entry that cannot be evaluated refuses when its text holds a parent step or names a scan root or a top-level
-#     directory outside every package; any other unresolved entry (an environment variable, `os.getcwd()`) is a
-#     documented residual.
+#     directory outside every package; an unresolved entry that spells a path literal or names a value, when the
+#     file's sys.path sites are all residuals, refuses too (S2R/S5F, 2026-12-06); any other unresolved entry (an
+#     environment variable, `os.getcwd()`) is a documented residual.
 #   - A package Python file that changes sys.path and does not parse refuses.
 #   - pytest's `pythonpath` (pytest.ini, pyproject.toml [tool.pytest.ini_options], tox.ini [pytest], setup.cfg
 #     [tool:pytest]; the nearest config walking up from the package, pytest.ini first in one directory) is an entry
@@ -2887,13 +2891,13 @@ def unread_loader_word(value) -> bool:
     return isinstance(value, str) and UNREAD_LOADER_WORD.search(value) is not None
 
 
-def python_file_facts(text: str, path: str, test_only=None) -> tuple[list[tuple[str, str, str, str | None]], set[str], list[tuple]]:
+def python_file_facts(text: str, path: str, test_only=None) -> tuple[list[tuple[str, str, str, str | tuple[str, ...] | None]], set[str], list[tuple]]:
     """One Python file's (sys.path entries, imported top-level names, loader sites), from one parse.
     - An entry is ("dir", repo-relative directory, which may start with `../` above the repository, key) or ("unknown",
       the text rule 6 reads, key), `key` the entry's own source as written (whitespace collapsed): the text an
       edge_scan.computed_imports `expr` names it by (the r5 sys.path rule, root's dotgithub-86 review, 2026-11-12).
       Each entry carries a fourth item, the literal text an "unknown" entry's path ends with (literal_tail, from the
-      AST), else None.
+      AST); for a "dir" entry the directories a `..` in it stepped out of (R6B5), else None.
     - The names are every top-level module imported by name: `import x`, `from x import y`, and a LITERAL
       `importlib.import_module("x")`, `__import__("x")` or `runpy.run_module("x")`, and (N3, root's ruling of 2026-11-12
       21:32) a LITERAL `importlib.resources.files("x")` or `read_text("x", ...)` anchor.
@@ -3011,8 +3015,43 @@ def python_file_facts(text: str, path: str, test_only=None) -> tuple[list[tuple[
                         unread_names(e, "a nested unpacking")  # `(p, q), r = ...` (K3's B09)
                     elif isinstance(e, ast.Attribute) and isinstance(e.value, ast.Name):
                         assigned_attrs.add((e.value.id, e.attr))
+    # D2 (root's dated known fail-open of #84, dotgithub-84-1112.md:29): an import binds a name as an assignment does,
+    # from a file the scan does not evaluate. A name the file both assigns and imports (`LIB = join(...); from conf
+    # import LIB`) is UNREADABLE, so an entry or loader site reading it refuses; so is a name assigned BEFORE a star
+    # import (`from conf import *` may rebind it). An imported name with no assignment still reads nothing (B17).
+    imported: set[str] = set()  # every name an `import` binds (D1 reads a module's attribute by it too)
+    stars: list[int] = []  # the line of each `from ... import *`
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported.update(alias.asname or alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name == "*":
+                    stars.append(node.lineno)
+                else:
+                    imported.add(alias.asname or alias.name)
+    for name in sorted(set(assigned) | set(augmented)):
+        if name in imported:
+            unread(name, "an import as well as an assignment (the scan does not read which one binds it)")
+        elif any(star > min(v.lineno for v in assigned.get(name, []) + augmented.get(name, [])) for star in stars):
+            unread(name, "an assignment a later star import (`from ... import *`) may rebind")
     here = posixpath.dirname(path)
     FILE, UNKNOWN = ("file",), None
+    # R6B5 (root's B5 of github-86-r5fix, U_P03): every directory a `..` steps out of while an entry evaluates. The
+    # value is normalised lexically, but the OS resolves `tools/lnk/..` through the link, so the scan checks these.
+    crossed: list[str] = []
+
+    def lexical(raw: str) -> str:
+        parts: list[str] = []
+        for comp in raw.split("/"):
+            if comp in ("", "."):
+                continue
+            if comp == ".." and parts and parts[-1] != "..":
+                crossed.append(("/" if raw.startswith("/") else "") + "/".join(parts))
+                parts.pop()
+            else:
+                parts.append(comp)
+        return posixpath.normpath(raw)
 
     def up(value, n=1):
         if value is FILE:
@@ -3040,7 +3079,7 @@ def python_file_facts(text: str, path: str, test_only=None) -> tuple[list[tuple[
                         not (isinstance(aug.value, ast.Constant) and isinstance(aug.value.value, str)) or \
                         (aug.lineno, aug.col_offset) < (values[0].lineno, values[0].col_offset):
                     return UNKNOWN
-                value = posixpath.normpath(value + aug.value.value)
+                value = lexical(value + aug.value.value)
             return value
         if isinstance(node, ast.Call):
             f = node.func
@@ -3057,7 +3096,7 @@ def python_file_facts(text: str, path: str, test_only=None) -> tuple[list[tuple[
                 parts = [a.value for a in node.args[1:] if isinstance(a, ast.Constant) and isinstance(a.value, str)]
                 if base is UNKNOWN or base is FILE or len(parts) != len(node.args) - 1:
                     return UNKNOWN
-                return posixpath.normpath(posixpath.join(base, *parts))
+                return lexical(posixpath.join(base, *parts))
             # pathlib's literal edits on an evaluated path (spine, 2026-10-27: vagary-core's evidence app binds
             # `PACKAGE = Path(__file__).with_name("_qualification_contract")`, a package vendored inside it).
             if name in ("with_name", "with_suffix", "joinpath") and isinstance(f, ast.Attribute):
@@ -3072,7 +3111,7 @@ def python_file_facts(text: str, path: str, test_only=None) -> tuple[list[tuple[
                     return posixpath.normpath(posixpath.join(posixpath.dirname(current), consts[0]))
                 if name == "with_suffix":
                     return posixpath.splitext(current)[0] + consts[0]
-                return posixpath.normpath(posixpath.join(current, *consts))
+                return lexical(posixpath.join(current, *consts))
             return UNKNOWN
         if isinstance(node, ast.Attribute) and node.attr == "parent":
             inner = ev(node.value, depth + 1)
@@ -3086,7 +3125,7 @@ def python_file_facts(text: str, path: str, test_only=None) -> tuple[list[tuple[
             base = ev(node.left, depth + 1)
             if base is UNKNOWN or base is FILE or not (isinstance(node.right, ast.Constant) and isinstance(node.right.value, str)):
                 return UNKNOWN
-            return posixpath.normpath(posixpath.join(base, node.right.value))
+            return lexical(posixpath.join(base, node.right.value))
         return UNKNOWN
 
     def source(node) -> str:
@@ -3165,6 +3204,13 @@ def python_file_facts(text: str, path: str, test_only=None) -> tuple[list[tuple[
         the kind of binding. A Store-context name (`exec(open(p := f"...").read())`) is the site's own binding, not a
         read; an imported name has no binding here and no text, so it reads nothing (B17) and is not listed."""
         found: list[tuple[str, str]] = []
+        # D1 judges a value HELD in an object that IS the read (`run_path(d["k"])`, `run_path(self.p)`). A held prefix
+        # that the site joins to a literal path (`str(_mod.ROOT / "scripts/gen.py")`, spine's A2 census) is judged by
+        # the literal-landing and declaration rules, as before D1: a string literal holding `/` outside a subscript
+        # key turns held_in off for this argument.
+        spelled_tail = any(isinstance(s, ast.Constant) and isinstance(s.value, str) and "/" in s.value
+                           and not (isinstance(parent.get(s), ast.Subscript) and parent[s].slice is s)
+                           for s in ast.walk(node))
         for sub in ast.walk(node):
             if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Load) and sub.id not in seen:
                 if sub.id in unreadable:
@@ -3179,7 +3225,86 @@ def python_file_facts(text: str, path: str, test_only=None) -> tuple[list[tuple[
             elif isinstance(sub, ast.Attribute) and isinstance(sub.ctx, ast.Load) and isinstance(sub.value, ast.Name) \
                     and (sub.value.id, sub.attr) in assigned_attrs:
                 found.append((f"{sub.value.id}.{sub.attr}", "an attribute assignment"))
+            elif isinstance(sub, (ast.Subscript, ast.Attribute)) and isinstance(sub.ctx, ast.Load) and not spelled_tail:
+                held = held_in(sub)
+                if held is not None:
+                    found.append(held)
         return found
+
+    def chain(node) -> tuple[str, ast.Name] | None:
+        """`self.cfg`, `os.environ`, `d` and `d[]` (an item of d): the dotted text of an object reached from a Name by
+        attributes and items, with that root Name, else None (a call's return, a literal)."""
+        if isinstance(node, ast.Name):
+            return node.id, node
+        if isinstance(node, (ast.Attribute, ast.Subscript)):
+            inner = chain(node.value)
+            if inner is not None:
+                return inner[0] + (f".{node.attr}" if isinstance(node, ast.Attribute) else "[]"), inner[1]
+        return None
+
+    writes: dict = {}
+
+    def written() -> tuple[set[str], set[str]]:
+        """D1: (the local names whose object the file writes in place or hands on, the imported chains it stores into),
+        computed once. A local name's every Load must be an item or attribute read, or a call of a READ_ONLY method on
+        it; anything else (`d[k] = v`, `del d[k]`, `ps.append(v)`, `d.update(k=v)`, `cfg.p = v`, `fill(d)`, `e = d`, a
+        loop over it) is a write, a CLOSED grammar. An imported chain (`os.environ`) is written by an item or attribute
+        store into it or a MUTATORS call on it, since its value comes from outside the file anyway."""
+        if not writes:
+            local: set[str] = set()
+            chains: set[str] = set()
+            for sub in ast.walk(tree):
+                if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Store) and isinstance(parent.get(sub), ast.AugAssign):
+                    local.add(sub.id)  # `d += [v]`, `d |= {k: v}`
+                if isinstance(sub, (ast.Subscript, ast.Attribute)) and isinstance(sub.ctx, (ast.Store, ast.Del)):
+                    reached = chain(sub.value)
+                    if reached is not None:
+                        if reached[1].id in imported:
+                            chains.add(reached[0])
+                        else:
+                            local.add(reached[1].id)
+                if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Attribute) and sub.func.attr in MUTATORS:
+                    reached = chain(sub.func.value)
+                    if reached is not None and reached[1].id in imported and reached[1] is not sub.func.value:
+                        chains.add(reached[0])
+                if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Load) and sub.id not in imported:
+                    top = sub
+                    while isinstance(parent.get(top), (ast.Attribute, ast.Subscript)) and parent[top].value is top:
+                        top = parent[top]
+                    callee = isinstance(parent.get(top), ast.Call) and parent[top].func is top
+                    if top is sub or callee and not (isinstance(top, ast.Attribute) and top.attr in READ_ONLY):
+                        local.add(sub.id)
+            writes["local"], writes["chains"] = local, chains
+        return writes["local"], writes["chains"]
+
+    def held_in(sub) -> tuple[str, str] | None:
+        """D1 (root's dated known fail-open of #84, dotgithub-84-1112.md:28, reviewer B2: K3's list was open): a loader
+        argument or entry reading a value HELD in an object (`d["k"]`, `ps[0]`, `self.p`, `self.cfg.p`, `os.environ[
+        "P"]`) reads only the object's binding text, so a value stored into it elsewhere (`d["k"] = ...`, `.append`,
+        `.update`, `setattr`, a class body, `os.environ["P"] = ...`) was read as []. The read REFUSES when the object is a
+        parameter or has no assignment the scan reads, or when the file writes it in place (written()). `.parent`,
+        `.parents[n]` and a method's name are not held values (ev reads the first two; the receiver is read on its own)."""
+        if isinstance(sub, ast.Attribute) and sub.attr == "parent" or isinstance(sub, ast.Subscript) and \
+                isinstance(sub.value, ast.Attribute) and sub.value.attr == "parents":
+            return None
+        if isinstance(sub, ast.Attribute) and isinstance(parent.get(sub), ast.Call) and parent[sub].func is sub:
+            return None
+        reached = chain(sub.value)
+        if reached is None:
+            return None
+        text, root = reached
+        if root.id in unreadable or id(root) in defaulted or root.id == "__file__":
+            return None  # the Name's own rule names it
+        local, chains = written()
+        if root.id in imported:
+            if any(text == w or text.startswith((w + ".", w + "[")) for w in chains):
+                return text, "an import, and the file stores into that object in place (an item or attribute store, a mutating call)"
+            return None
+        if root.id not in assigned or id(root) in shadowed:
+            return text, "a parameter or no assignment, so a value held in that object (an attribute, an item)"
+        if root.id in local:
+            return text, "an assignment, and the file writes that object in place (an item or attribute store, a mutating call, another reference)"
+        return None
 
     def entry(node):
         # Root's R1 of #84's fourth delta R4 (2026-11-12): `node.id in unreadable` makes a name UNKNOWN wherever the file
@@ -3193,9 +3318,11 @@ def python_file_facts(text: str, path: str, test_only=None) -> tuple[list[tuple[
             raise ValueError(f"unresolved (a sys.path entry `{source(node)}` reads `{name}`, bound by {kind}, which the "
                              f"scan does not read) in {path}; bind it by a plain assignment, or write it from __file__ "
                              "with literal parts, which the scan maps")
+        crossed.clear()
         value = resolved(node)
+        # An evaluated entry's fourth field is the directories a `..` stepped out of (R6B5), for apply_entry's link check.
         entries.append(("unknown", text_of(node), source(node), literal_tail(node)) if value is None
-                       else ("dir", value, source(node), None))
+                       else ("dir", value, source(node), tuple(crossed) or None))
 
     def is_sep(part) -> bool:
         """`{os.sep}` / `{os.path.sep}` in an f-string: a separator, literal text (root's S05)."""
@@ -3261,6 +3388,8 @@ def python_file_facts(text: str, path: str, test_only=None) -> tuple[list[tuple[
             parent[child] = outer
     MUTATORS = {"append", "extend", "insert", "add", "update", "remove", "pop", "clear", "discard", "setdefault", "sort",
                 "reverse", "__setitem__", "__iadd__"}
+    # D1: the methods a local object's reader may call on it without writing it (a closed list; any other call writes).
+    READ_ONLY = {"get", "copy", "keys", "values", "items", "index", "count", "__getitem__", "__contains__", "__len__"}
 
     def binds(node, name: str) -> bool:
         """`node` binds `name` anywhere (an assignment of any form, a loop, `with ... as`, a walrus, `del`, `global`)."""
@@ -3287,7 +3416,10 @@ def python_file_facts(text: str, path: str, test_only=None) -> tuple[list[tuple[
         return values
 
     def unmutated_module_literal(name: str):
-        """The module-level literal `name` is bound to exactly once and never mutated or rebound, else None."""
+        """The module-level literal `name` is bound to exactly once and never mutated or rebound, else None. An import
+        binding of it, or a later star import, is a rebinding (D2: `unreadable` names both)."""
+        if name in unreadable:
+            return None
         stores = [sub for sub in ast.walk(tree) if isinstance(sub, ast.Name) and sub.id == name and isinstance(sub.ctx, (ast.Store, ast.Del))]
         if len(stores) != 1 or any(isinstance(sub, (ast.Global, ast.Nonlocal)) and name in sub.names for sub in ast.walk(tree)):
             return None
@@ -4834,7 +4966,10 @@ def import_closure(repo, es, roots, owner, by_dir, revision, environment, exclud
                                                           test_files_computed_imports_reach(declared, owner, tracked)))
         return path not in code_imported[0]
     # Top-level directories outside every package: the tracked ones, and every declared reader directory.
-    outside_tops = ({p.split("/")[0] for p in tracked if "/" in p} | set(es.get("reader_dirs") or [])) - package_tops
+    # D3 of #84 (root, 2026-11-12): a tracked top-level SYMLINK (`lib -> packages/shared`) is a top-level directory a
+    # literal may name too; built only from paths with "/", `f"{source}/lib/m.py"` named no top and read [].
+    outside_tops = ({p.split("/")[0] for p in tracked if "/" in p} | set(es.get("reader_dirs") or [])
+                    | {p for p, mode in tracked.items() if "/" not in p and mode == "120000"}) - package_tops
     # F1 (root, 2026-11-12): a PACKAGE top too (`packages/shared` holds a package but is not a scan root), else an
     # unevaluable entry into another package's directory read as a residual while its module was imported from it.
     named_tops = outside_tops | package_tops  # what an unevaluated path may not name (rule 6)
@@ -4848,18 +4983,30 @@ def import_closure(repo, es, roots, owner, by_dir, revision, environment, exclud
                    for p in patterns)
 
     def resolve_links(path: str) -> str:
+        return link_hops(path)[-1]
+
+    def link_hops(path: str) -> list[str]:
+        """`path` and the path after each link resolve_links replaces, in order: a load through a two-link chain reads
+        every holder's link, not only the first's and the target's (D3 of #84, K1a)."""
+        hops = [path]
         for _ in range(40):
-            parts = path.split("/")
+            parts = hops[-1].split("/")
             for k in range(1, len(parts) + 1):
                 prefix = "/".join(parts[:k])
                 if tracked.get(prefix) == "120000":
                     link = (read_source(repo, prefix, revision, environment) if revision
                             else os.readlink(repo / prefix))
-                    path = posixpath.normpath(posixpath.join(posixpath.dirname(prefix), link.strip(), *parts[k:]))
+                    hops.append(posixpath.normpath(posixpath.join(posixpath.dirname(prefix), link.strip(), *parts[k:])))
                     break
             else:
-                return path
-        raise ValueError(f"unresolved (a symlink loop) at {path}")
+                return hops
+        raise ValueError(f"unresolved (a symlink loop) at {hops[-1]}")
+
+    def link_in(path: str) -> str | None:
+        """The first component prefix of `path` (itself included) that is a tracked symlink, or None."""
+        parts = path.split("/")
+        return next((p for p in ("/".join(parts[:k]) for k in range(1, len(parts) + 1)) if tracked.get(p) == "120000"),
+                    None)
 
     def files_of(target: str) -> list[str]:
         """The tracked files a reached path names, or [] when it names none (the caller then maps or refuses it; a
@@ -4967,7 +5114,7 @@ def import_closure(repo, es, roots, owner, by_dir, revision, environment, exclud
         # A caller OUTSIDE every package has no package to leave (38bb7f5's Python rule, here for JS; spine's
         # FALSE-POSITIVES item 4, e2e/adr179/journeys.mjs:389): for it a literal naming another top-level directory is a
         # load to declare, with its reach, not an escape. A parent step still escapes, for every caller.
-        if own is not None and any(t[0] == "str" and re.sub(r"^(?:\./|/|\$\{[^}]*\}/)+", "", t[3][0]).split("/")[0]
+        if own is not None and any(t[0] == "str" and JS_LEADING.sub("", t[3][0]).split("/")[0]
                                    in outside_tops for t in tokens):
             return "escape", None
         return "none", None
@@ -5041,6 +5188,66 @@ def import_closure(repo, es, roots, owner, by_dir, revision, environment, exclud
         def reaches(target: str) -> None:
             credit_load(path, caller, target)
 
+        code, bindings = src.code, {}
+        for k in range(len(code) - 2):
+            # `N = ...` and `N += ...` (`+` and `=` are two op tokens), never a property (`o.N = ...`): the plain
+            # bindings of a name, each its right-hand side up to `;`, a comma, the enclosing close or a statement break.
+            t, nxt = code[k], code[k + 1]
+            if t[0] != "word" or (k and code[k - 1][0] == "op" and code[k - 1][3] in (".", "?.")):
+                continue
+            if nxt[0] == "op" and nxt[3] == "=":
+                start = k + 2
+            elif nxt[0] == "op" and nxt[3] == "+" and code[k + 2][0] == "op" and code[k + 2][3] == "=" \
+                    and code[k + 2][1] == nxt[2]:
+                start = k + 3
+            else:
+                continue
+            rhs, depth = [], 0
+            for m in range(start, len(code)):
+                tok = code[m]
+                if depth == 0 and (tok[0] == "comma" or (tok[0] == "op" and tok[3] == ";")):
+                    break
+                if depth == 0 and m > start and src.line_of(tok[1]) != src.line_of(code[m - 1][1]) and \
+                        code[m - 1][0] not in ("op", "open", "comma", "colon") and tok[0] not in ("op", "close"):
+                    break  # a line break that ends the statement (no operator carries it on)
+                if tok[0] == "open":
+                    depth += 1
+                elif tok[0] == "close":
+                    if depth == 0:
+                        break
+                    depth -= 1
+                rhs.append(tok)
+            bindings.setdefault(t[3], []).append(rhs)
+
+        def literals_of(tokens: list) -> list[str]:
+            """Every string of the argument AND of every plain binding of each bare name it reads, recursively (root's
+            C01 of #84: `const p = `${source}/packages/shared/m.mjs`; import(p)` lands in shared, as rule 6's text_of
+            reads a Python argument through its names, root's B2 of #84's second delta R4)."""
+            out, seen, todo = [], set(), [list(tokens)]
+            while todo:
+                toks = todo.pop()
+                for j, t in enumerate(toks):
+                    if t[0] == "str":
+                        out.append(t[3][0])
+                    elif t[0] == "word" and t[3] not in seen and t[3] in bindings and not (
+                            j and toks[j - 1][0] == "op" and toks[j - 1][3] in (".", "?.")):
+                        seen.add(t[3])
+                        todo.extend(bindings[t[3]])
+            return out
+
+        own_dir = package_dir.get(caller)
+
+        def unowned_landing(text: str) -> bool:
+            """Rule 6's JS twin (root's C03/C04 of #84, the Python `declarable` gate): a literal, its leading part
+            stripped, that names a top-level directory and whose text up to its first substitution is the start of
+            ANOTHER package's directory, yet lands in no package (`${source}/packages/${name}/m.mjs`,
+            `${source}/packages/shar${rest}`): the substitution picks the package, so no credit can name it."""
+            body = JS_LEADING.sub("", text)
+            lead = body.split("${")[0]
+            if lead.split("/")[0] not in named_tops or owner(posixpath.normpath(body)) is not None:
+                return False
+            return any(d != own_dir and d.startswith(lead) for d in package_dir.values())
+
         for expr, tokens, at in computed_import_sites(src):
             verdict, target = parent_verdict(path, src, tokens, at)
             if verdict == "literal":
@@ -5059,13 +5266,18 @@ def import_closure(repo, es, roots, owner, by_dir, revision, environment, exclud
             if verdict == "inside" and entry["reach"] != "package":
                 raise ValueError(f"unresolved (a computed import whose parent step stays in its package, `{expr}`, must be "
                                  f"declared reach \"package\") in {path}")
+            texts = literals_of(tokens)
+            if caller is not None and any(unowned_landing(x) for x in texts):
+                raise ValueError(f"unresolved (a computed import whose literal names a package directory only in part, "
+                                 f"`{expr}`, lands in no package it can credit) in {path}; write the package's path out, "
+                                 "which the scan maps")
             used.add((path, expr))
             # Root's C1 of #84's second delta R4 (2026-11-12), the JS twin of rule 8's landing credit: the package a
             # literal of the expression lands in (import(`${source}/packages/shared/m.mjs`), the leading `./`, `/` and
             # substitutions stripped as parent_verdict strips them) is credited whatever the reach says; declared
-            # "external" it read nothing. The reach list adds, never replaces.
-            for found in sorted({owner(posixpath.normpath(re.sub(r"^(?:\./|/|\$\{[^}]*\}/)+", "", t[3][0])))
-                                 for t in tokens if t[0] == "str"} - {None, caller}):
+            # "external" it read nothing. The reach list adds, never replaces. The literals are read through the names
+            # the argument reads (literals_of, C01).
+            for found in sorted({owner(posixpath.normpath(JS_LEADING.sub("", x))) for x in texts} - {None, caller}):
                 credit_package(path, caller, found)
             if isinstance(entry["reach"], list):
                 for target in entry["reach"]:
@@ -5185,6 +5397,13 @@ def import_closure(repo, es, roots, owner, by_dir, revision, environment, exclud
     # path (python_file_facts), before the closure walks the edges.
     def reach_from(path: str, target: str) -> None:
         credit_load(path, owner(path), target)  # the same credit as a JS loader's (fix 1 and fix 2)
+        # D4 (root's dated known fail-open of #84, dotgithub-84-1112.md:31): an evaluated path through a symlink credits
+        # the package holding the link AND the package its target is in, as the text route does (K1 of the third delta
+        # R4): `../a/link/m.py` with link -> ../../packages/shared reads a and shared. A target in the caller's own
+        # package, on a package-free top or outside the repository adds nothing.
+        real = resolve_links(target)
+        if real != target and owner(real) not in (None, owner(path)):
+            credit_package(path, owner(path), owner(real))
 
     # The JS strip (parent_verdict) for an unevaluable Python literal: what may stand before its top-level name, in
     # any number and order. "./", "/" (`str(x) + "/packages/shared"`), a substitution (`f"{source}/packages/shared"`,
@@ -5278,9 +5497,16 @@ def import_closure(repo, es, roots, owner, by_dir, revision, environment, exclud
                 # holder's, so `packages/pk/link/m.py` with link -> ../../services/r read [] from services/r/x.py).
                 # X08b (`packages/link`, a link under no package, -> shared) credits shared, the target's owner; from a
                 # PACKAGE caller that link still refuses above, as before (X08).
-                landed = {found for x in landings for found in (owner(x), owner(resolve_links(x)))} - {None, owner(path)}
+                # D3 of #84 (K1a): every holder along a link CHAIN is credited, not only the first and the target
+                # (`services/a/link -> ../b/link2 -> ../../packages/shared` reads a, b and shared).
+                landed = {owner(hop) for x in landings for hop in link_hops(x)} - {None, owner(path)}
+                # N3 of #84: a landing on a tracked path outside every package (`tools/t.py`) is reached as its literal
+                # names it, whatever the reach keyword says (the reach ADDS to the landing, as for a package landing),
+                # so the outside-file closure carries what that file itself loads.
+                free_landings = sorted(x for x in landings if owner(x) is None and (x in tracked or x in tracked_dirs))
             else:
                 landed = set()
+                free_landings = []
             entry = by_site.get((path, expr))
             if entry is None:
                 raise ValueError(f"unresolved (an undeclared computed import `{expr}`; declare it in "
@@ -5296,6 +5522,8 @@ def import_closure(repo, es, roots, owner, by_dir, revision, environment, exclud
                 credit_package(path, owner(path), other)
             for found in sorted(landed):
                 credit_package(path, owner(path), found)
+            for target in free_landings:
+                reach_from(path, target)
             if isinstance(entry["reach"], list):
                 for target in entry["reach"]:
                     reach_from(path, posixpath.normpath(target))
@@ -5407,8 +5635,9 @@ def import_closure(repo, es, roots, owner, by_dir, revision, environment, exclud
         return sorted(landings), sorted(set(links)), sorted(set(beside)), sorted(added - landings)
 
     def apply_entry(package: str, source: str, kind: str, value: str, where: str, what: str = "sys.path entry",
-                    key: str | None = None, tail: str | None = None) -> None:
+                    key: str | None = None, tail: str | tuple[str, ...] | None = None) -> None:
         declared = by_site.get((where, key)) if key is not None else None
+        crossed = tail if kind == "dir" and isinstance(tail, tuple) else ()  # R6B5: what a `..` stepped out of
         tail = entry_tail(tail, key) if kind == "unknown" and key is not None else None
         # The parent-step route is judged BEFORE the no-tail refusal (slice 2 fix stacked on slice 3, 2026-11-12): a
         # bare parent-step literal is read by its landings, declared or not; the no-tail refusal is for a declared
@@ -5522,6 +5751,21 @@ def import_closure(repo, es, roots, owner, by_dir, revision, environment, exclud
                                  f"written, with the directories it reaches) in {where}")
             residual_sites.append((where, key if key is not None else value))
             return  # an entry naming no parent step, no top-level directory and no tracked directory: a residual
+        for stepped in crossed:
+            # R6B5 (root's B5 of github-86-r5fix, U_P03): `tools/lnk/../packages/x` normalises lexically to
+            # tools/packages/x, but the OS steps out of the link's TARGET; a `..` after a symlink component refuses.
+            link = link_in(stepped)
+            if link is not None:
+                raise ValueError(f"unresolved (the {what} `{key or value}` steps out of {stepped} with `..` after {link}, "
+                                 "a tracked symlink: the OS resolves the link before the parent step, so the directory "
+                                 f"it lands in is not {value}) in {where}")
+        if value.startswith("../") and any(part != ".." for part in value.split("/")):
+            # R6B6 (root's B6 of github-86-r5fix: A01, U_A_dirname4_*): an evaluated entry that climbs above the checkout
+            # and descends again (`../vectors/packages/shared`) may re-enter the checkout by its own directory name or
+            # a link beside it, which the scan cannot see; it refuses rather than read nothing.
+            raise ValueError(f"unresolved (the {what} {value} climbs above the checkout and descends again, where it "
+                             "may re-enter the checkout by its directory name or a link beside it, which the scan "
+                             f"cannot see) in {where}")
         if value == ".." or value.startswith("../"):
             return  # above the repository: nothing tracked is imported from there
         # Root's B5 of the round-5 STACK CHANGES (N24, N28, and their evaluated twins N24e, N28e): a directory on the
@@ -5533,6 +5777,20 @@ def import_closure(repo, es, roots, owner, by_dir, revision, environment, exclud
                 form = "a symlink inside the landing" if tracked.get(held) == "120000" else "a sourceless .pyc"
                 raise ValueError(f"unresolved (the {what} {value} holds {held}, {form}: the scan reads neither a link's "
                                  f"target nor compiled code, so what an import loads from there is unknown) in {where}")
+        hops = link_hops(value)
+        if len(hops) > 1:
+            # R6B5 (U_P01, U_P02): the landing IS a tracked symlink, or one stands in it as a component, which the strict
+            # prefix test above does not see. The OS follows the link, so the entry lands in its target: every holder
+            # along the chain is credited (as a loader's link is, D3) and the target is applied as the entry.
+            for hop in hops[:-1]:
+                if owner(hop) not in (None, package):
+                    deps[package].add(owner(hop))
+            apply_entry(package, source, "dir", hops[-1], where, what)
+            return
+        if tracked.get(value) is not None:
+            # R6B5 (P04, P04b, U_P04): the landing is a tracked FILE, a zip archive Python's zipimport loads modules from.
+            raise ValueError(f"unresolved (the {what} {value} is a tracked file, not a directory: an archive on the path "
+                             f"(zipimport) loads modules the scan does not read) in {where}")
         found = owner(value)
         if found is not None:
             # Root's B5 of the slice 3 CHANGES: an owned directory on the path imports, by name, the packages nested
@@ -5584,6 +5842,25 @@ def import_closure(repo, es, roots, owner, by_dir, revision, environment, exclud
             raise ValueError(f"unresolved (the sys.path site `{unjudged[0]}` in {path} resolves by no read rule, so the "
                              "file's other sys.path entries are not read either: a file reads only when every one of "
                              f"its sys.path sites resolves) in {path}")
+        # KFO S2R/S5F (root's ROW of dotgithub-86 slice 2, dated 2026-12-09): a residual that is the file's only kind
+        # of site read [] while it lands wherever the cwd, a home or absolute path, a link, a case variant or a computed
+        # string puts it (`p`, `""`, `extend(L)`, `"link"`, `"Shared"`, `"/abs/shared"`, `dirname("shared/x")`, a slice,
+        # `.replace`). One that spells a path literal or names a value refuses; `os.getcwd()` (no literal, no name)
+        # stays the documented residual.
+        spelled = [key for key in unjudged if QUOTED.search(key) or key.isidentifier()]
+        if spelled:
+            raise ValueError(f"unresolved (the sys.path site `{spelled[0]}` in {path} spells a path no read rule places: "
+                             "no parent step, no tracked directory ending in its literal, so where it lands (the cwd, an "
+                             "absolute or home path, a link, a computed string) cannot be told) in " + path)
+        # KFO R6B2 (root's B2 of github-86-r5fix-1112.md): a conftest.py serves the tests of every package beneath its
+        # directory, but its sys.path entries are credited only to its own package. One with an entry above a nested
+        # package refuses.
+        if entries and posixpath.basename(path) == "conftest.py":
+            below = posixpath.dirname(path).rstrip("/") + "/"
+            nested = sorted(p for p, d in package_dir.items() if p != package and d.startswith(below))
+            if nested:
+                raise ValueError(f"unresolved (the conftest.py {path} changes sys.path for the tests of {nested[0]}, a "
+                                 f"package nested beneath it, whose imports the scan credits only to {package}) in {path}")
         check_python_sites(path, sites)
     # pytest's `pythonpath`: the nearest config walking up from each Python package (pytest's rootdir/inifile rule),
     # each entry relative to that config's directory, applied like a sys.path entry.
@@ -5608,6 +5885,14 @@ def import_closure(repo, es, roots, owner, by_dir, revision, environment, exclud
             if d in ("", "."):
                 break
             d = posixpath.dirname(d)
+    # KFO R6K04 (root's github-86-r5fix-1112.md): a PYTHONPATH a workflow sets (a job or step `env:`, an `export` in a
+    # `run:`) puts directories on every Python import path its steps run, which no read rule reads. A workflow naming
+    # PYTHONPATH refuses, excluded or not: an exclusion keeps a file's reads uncredited, not its env off the import path.
+    for p in sorted(tracked):
+        if (p.startswith(".github/workflows/") and p.endswith((".yml", ".yaml")) and tracked[p] in ("100644", "100755")
+                and "PYTHONPATH" in read_source(repo, p, revision, environment)):
+            raise ValueError(f"unresolved (the workflow {p} sets PYTHONPATH, which puts directories on the import path "
+                             "of every Python step it runs; no read rule reads a workflow's environment) in " + p)
     for package in sorted(outside_entries):
         entries = outside_entries.get(package, [])
         # Every top-level name the package's Python files import; one grep per package, not one parse per file. A

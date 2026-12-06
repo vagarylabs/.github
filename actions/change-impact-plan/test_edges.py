@@ -93,22 +93,21 @@ REVIEW_CONTROLS = (
 # vector names another gap all fail), and judge() honours a pin only for a label here, so a four-key block on a failing
 # read is not a way to pass. A commit that closes a gap removes its entries here and its pins in the json together.
 KNOWN_FAIL_OPEN = {
-    "KFO_D1_K3a_subscript_store": "D1", "KFO_D1_K3b_append_mutator": "D1", "KFO_D1_K3c_class_attr_via_self": "D1",
-    "KFO_D1_K3d_setattr": "D1", "KFO_D1_K3e_nested_attr": "D1", "KFO_D1_K3f_environ_store": "D1",
-    "KFO_D1_K3l_dict_update": "D1",
-    "KFO_D2_K2q_from_import_out_of_pkg": "D2", "KFO_D2_K2q_from_import_out_of_pkg_m": "D2",
-    "KFO_D2_K2r_star_out_of_pkg": "D2",
-    "KFO_D3_K1a_chain_two_links": "D3", "KFO_D3_K1f_toplevel_link_to_shared": "D3",
-    "KFO_D3_K1g_toplevel_link_unowned": "D3",
-    "KFO_D4_K1jL_single_link_literal_twin": "D4",
-    "KFO_C01_js_name_indirection": "C01", "KFO_C02_js_two_leading_subst": "C02", "KFO_C03_js_pkg_holding_top_subst": "C03",
-    "KFO_C04_js_prefix_of_pkg_name": "C04",
-    "KFO_N3_A6_unowned_free_top_landing_external": "N3",
+    # D1 and D2 CLOSED (root 59820 (a), cli, 2026-12-06): the seven D1 vectors refuse at held_in (a value held in an
+    # object the file writes in place, or in a parameter or unassigned object) and the three D2 vectors at an unreadable
+    # name (an import as well as an assignment; a later star import). Their pins left the json in the same commit.
+    # D3 CLOSED (root 59820 (a), cli, 2026-12-06): K1a reads every holder of a link chain (link_hops); a tracked
+    # top-level symlink is a top-level name, so K1f refuses (X08's rule) and K1g reads shared. Pins left the json.
+    # D4 CLOSED (root 59820 (a), cli, 2026-12-06): reach_from credits a link target's package too, so K1jL reads a and
+    # shared. Its pin left the json in the same commit.
+    # C01-C04 CLOSED (root 59820 (a), cli, 2026-12-06): C01 and C02 read shared (literals_of, JS_LEADING); C03 and C04
+    # refuse at "names a package directory only in part" (unowned_landing). Their pins left the json in the same commit.
+    # N3 CLOSED (root 59820 (a), cli, 2026-12-06): a landing outside every package is reached as its literal names it,
+    # whatever the reach keyword, so A6 reads shared. Its pin left the json.
     # Root's ROWs of dotgithub-86 slice 2 (rule (b) reads only the key; reassign and addsitedir record no entry): an
     # undeclared entry with no literal tail, and every other rule-(b) case below truth (root's 13:01 condition (b)).
-    "KFO_S2R_B1_name_undecl": "S2R", "KFO_S2R_B4_empty_undecl": "S2R", "KFO_S2R_C_extend_name_undecl": "S2R",
-    "KFO_S2R_F_symlink_undecl": "S2R", "KFO_S2R_D_case_undecl": "S2R", "KFO_S2R_D_abs_undecl": "S2R",
-    "KFO_S2R_D_expanduser_undecl": "S2R",
+    # S2R CLOSED (root 59820 (a), cli, 2026-12-06): the seven refuse at "spells a path no read rule places" (a
+    # residual site spelling a literal or naming a value, the file's only kind of site); pins left the json.
     # Root's round-5 STACK CHANGES of dotgithub-86 (2774a421f815, 14:27 2026-11-12): `sys .path` spacing with a bare
     # name (N39), and the bare tail forms outside the listed ones (D04c dirname, D04d Path(..).parent, D04e a slice,
     # D04f str.replace): [] on main, dcf6545 and 2774a421, each the only sys.path site of its file, so B2 leaves it.
@@ -116,8 +115,7 @@ KNOWN_FAIL_OPEN = {
     # with them root's B8 eleven (U_S_*) and five of B7's nine (U_E_N18/N19/N20/N54, U_E_exec_same_file): each now
     # refuses (N39 by rule (b) once the widened listing parses it, the rest at the single refuse point) and is a refuse
     # vector pinned to its rule.
-    "KFO_S5F_D04c_undeclared_dirname_bare": "S5F", "KFO_S5F_D04d_undeclared_Path_parent_bare": "S5F", "KFO_S5F_D04e_undeclared_slice_bare": "S5F",
-    "KFO_S5F_D04f_undeclared_replace_bare": "S5F",
+    # S5F CLOSED (root 59820 (a), cli, 2026-12-06): the four D04c-f refuse at the S2R rule above; pins left the json.
     # Root's round-6 CHANGES of dotgithub-86 (lanes/root/reviews/github-86-r5fix-1112.md, CHANGES at ff414447542b,
     # 16:13 2026-11-12) and its R6 ruling: root's 111 inputs enter the vectors verbatim (R6-1); the 49 below truth on
     # main, the parent and the head are pinned at the head's reading, each under the record's blocker: B5 (:4387
@@ -126,12 +124,13 @@ KNOWN_FAIL_OPEN = {
     # by names: nine rows), B8 (ruling B2 not general: the eleven unseen forms beside one resolvable entry), K04 (a
     # PYTHONPATH in a workflow env) and B2 (the conftest landing credited only to the owning package). R6-2 to R6-5
     # remove each pin as its slice reads or refuses the input.
-    "A01_eval_parents3_reenter_own_name": "R6B6", "U_A_dirname4_beside_linked_sibling": "R6B6",
-    "U_A_dirname4_reenter_own_name": "R6B6",
-    "K04_workflow_pythonpath_env": "R6K04",
-    "N13e_conftest_evaluated_unit_rsub": "R6B2",
-    "P04_eval_zip_on_path": "R6B5", "P04b_eval_zip_on_path_parents2": "R6B5", "U_P01_landing_is_tracked_symlink": "R6B5",
-    "U_P02_symlink_intermediate": "R6B5", "U_P03_symlink_then_dotdot": "R6B5", "U_P04_zip_on_path": "R6B5",
+    # R6B6 CLOSED (root 59820 (a), cli, 2026-12-06): the three refuse at "climbs above the checkout and descends
+    # again". Pins left the json.
+    # R6K04 and R6B2 CLOSED (root 59820 (a), cli, 2026-12-06): K04 refuses at "sets PYTHONPATH, which puts directories
+    # on the import path" and N13e at "a package nested beneath it"; pins left the json.
+    # R6B5 CLOSED (root 59820 (a), cli, 2026-12-06): P04, P04b and U_P04 refuse at "is a tracked file, not a
+    # directory: an archive on the path"; U_P03 at "the OS resolves the link before the parent step"; U_P01 and
+    # U_P02 read shared (the entry is applied at the link's target). Pins left the json.
     # R6-2 round 5 (B) reads U_E_C4, C4b and C4c at their truth (every tracked .py is parsed), and U_E_C4e refuses (its
     # unparseable sibling is UNPARSED_SUSPECT, root's condition of 2026-11-15 10:18): pins removed.
 }
@@ -143,7 +142,10 @@ KNOWN_FAIL_OPEN = {
 # re-reads origin/main: while the head's edges.py differs from main's, main's blob must still BE this one, so a PR under
 # which main's reader moved is an admission change that re-derives the gate and re-pins here; once the head and main
 # are the same reader (main itself), the pin must name a former main edges.py, so it cannot point at nothing.
-MAIN_EDGES_BLOB = "5449e5f68aa251ef8a66db44316cad70af8e21e4"
+# Re-derived by root on 2026-12-06 (board root, 15:10, on cli 60376) for the known fail-open closure (root 59820 (a)):
+# main's reader is d639454b08e4, so the pin moves from 5449e5f68aa2 to it, root's nine DESIGNED_RED 'gate' cases (red
+# only because 5449e5f6 refused them) leave that set, and GATE_CONTROL becomes one closed pin (see GATE_CONTROL).
+MAIN_EDGES_BLOB = "d639454b08e42696f67664f6f27726512a72ea87"
 MAIN_EDGES_PATH = "actions/change-impact-plan/edges.py"
 # Root's B1 and S5 of dotgithub-86 (ruling 09:03, 2026-11-12): ONE date. Every pin's `until` must EQUAL it, so no pin
 # carries its own later date; the expiry is judged against the real UTC date (test_review_vector_closed_lists_hold).
@@ -165,7 +167,9 @@ DESIGNED_RED = {
     "review": frozenset({
         "C01_case_variant_empty_rest", "C03_linked_sibling_empty_rest", "C04_prefix_name_empty_rest",
         "C05_suffix_name_empty_rest", "C07_deeper_beside_linked_parent", "G03_generated_start_excluded_landing_dropped",
-        "N13b_D13b_unit_rsub", "N13c_conftest_literal_unit_rsub", "P05_generated_start_symlink",
+        # N13c_conftest_literal_unit_rsub left this set with the R6B2 closure (root 59820 (a), cli, 2026-12-06): it
+        # now refuses at "a package nested beneath it", as its expect says.
+        "N13b_D13b_unit_rsub", "P05_generated_start_symlink",
         "RC1F_py_two_subdirs_declared_whole_prefix", "RC1F_refuse_reach_strict_subset_of_prefix",
         "RC1F_unowned_caller_reach_strict_subset_reads_less_today",
         "RC1G_js_in_checkout_fallback_declared_external_refuses", "RC1G_js_in_checkout_fallback_declared_fixture_refuses",
@@ -183,12 +187,11 @@ DESIGNED_RED = {
         "RC6G_py_fixture_route_declared_reach_own_unit_refuses", "RC6H_refuse_reach_names_the_namer_itself",
         "RC6I_refuse_reach_names_only_the_callers_own_unit",
     }),
-    # test_r6_no_regression_against_main_reader: exactly root's nine (main REFUSE, head reads [] below truth).
-    "gate": frozenset({
-        "C01_case_variant_empty_rest", "C03_linked_sibling_empty_rest", "C04_prefix_name_empty_rest",
-        "C05_suffix_name_empty_rest", "C07_deeper_beside_linked_parent", "G03_generated_start_excluded_landing_dropped",
-        "N13b_D13b_unit_rsub", "N13c_conftest_literal_unit_rsub", "P05_generated_start_symlink",
-    }),
+    # test_r6_no_regression_against_main_reader: EMPTY since root's re-derivation of 2026-12-06 (15:10, on cli 60376).
+    # Root's nine (C01, C03, C04, C05, C07, G03, N13b, N13c, P05) were red here only because main's former reader
+    # 5449e5f6 REFUSED them; main's reader d639454b08e4 reads [] as the head does, so the gate no longer reds them. They
+    # stay in 'review' above, red against their truth.
+    "gate": frozenset(),
 }
 
 # Root's S1 of dotgithub-86 (2026-11-12): the `"r5": true` opt-in is closed. Exactly R5_VECTOR_COUNT vectors carry it
@@ -1057,7 +1060,8 @@ class EdgesTest(unittest.TestCase):
                           "R6V18_pkg_husky_hooks_not_scripts", "R6V24_chdir_then_path_cwd_parent",
                           "R6V25_chdir_then_fstring_dotdot_end",
                           "R6_residual_reexported_alias_mutation_unseen_reads", "R84_B11_nested_fn_param_shadow",
-                          "R84_S08_param_shadow_other_assign",
+                          # R84_S08_param_shadow_other_assign left this list with the S2R closure (root 59820 (a),
+                          # cli, 2026-12-06): its bare-parameter entry now refuses at "spells a path no read rule places".
                           # Root's r4 item 11 (R-c r5) RC1A_residual_generated_cwd_directory left this list in the
                           # round-5 fix (2026-11-12): its tracked start lands at the root and refuses (B3).
                           "T19_partial_split_root",
@@ -1152,7 +1156,10 @@ class EdgesTest(unittest.TestCase):
 
     # Root's round-6 inputs where main refuses and the head reads its truth: the control proving the two readers the gate
     # compares differ, so the gate cannot pass by loading the head twice.
-    GATE_CONTROL = "G01_literal_unowned_dir_under_root"
+    # Root's re-derivation of 2026-12-06 (15:10, on cli 60376): ONE closed known fail-open pin, which main's reader reads
+    # BELOW its truth and the head refuses or reads at truth, so the floor still proves the gate compares two different
+    # readers. G01_literal_unowned_dir_under_root was the control until main's reader moved to d639454b08e4, which reads it.
+    GATE_CONTROL = "KFO_C01_js_name_indirection"
 
     # The review vectors the --revision path is driven on (test_review_vectors_hold_at_a_revision): the round-2 cases
     # whose lines span or shift, positive controls that must READ, and #84's B1 brace-named tops. The no-regression gate
@@ -1222,8 +1229,9 @@ class EdgesTest(unittest.TestCase):
         REVISION_LABELS through an immutable commit (the --revision path action.yml runs). Floors inside the gate: main's
         source differs from the head's; at least one main-refuse, one main-read and one both-read case was compared, and
         the all-units leg compared units beyond the judged one; every ablation and every REVISION_LABELS case was
-        compared; GATE_CONTROL refuses on main and reads at truth on the head. The all-units verdict changes (labels red
-        by that leg alone) are printed with the counts for the push line."""
+        compared; GATE_CONTROL, a closed known fail-open (no pin left), reads BELOW its truth on main and refuses or reads
+        at truth on the head (root's re-derivation of 2026-12-06; both verdicts are printed). The all-units verdict
+        changes (labels red by that leg alone) are printed with the counts for the push line."""
         main = self.main_reader()
         repo = self.vector_repo("gate/vectors")  # named as the shared fixture is: eight S4 cases assert `checkout`
         compared = {"main refuses": 0, "main reads": 0, "main produced no such unit": 0, "both read": 0, "other units": 0,
@@ -1240,7 +1248,11 @@ class EdgesTest(unittest.TestCase):
                 if label == self.GATE_CONTROL:
                     head_got = head_full if head_full == "REFUSE" else head_full.get(self.unit_key(case))
                     main_got = main_full if main_full == "REFUSE" else main_full.get(self.unit_key(case))
-                    control = (main_got, head_got != "REFUSE" and head_got is not None and truth <= set(head_got))
+                    main_below = main_got not in ("REFUSE", None) and not truth <= set(main_got)
+                    head_ok = head_got == "REFUSE" or (head_got is not None and truth <= set(head_got))
+                    control = (main_below, head_ok)
+                    print(f"\nno-regression gate control {label}: truth {sorted(truth)}; main reads {main_got}; "
+                          f"head reads {head_got}", file=sys.stderr)
                 if self.gate_compare(label, case, truth, main_full, head_full, compared, red):
                     all_units_only.append(label)
         ablations = self.vector_repo("gate-ablations/vectors")
@@ -1276,8 +1288,12 @@ class EdgesTest(unittest.TestCase):
         self.assertEqual(compared["ablations"], sum(1 for c in self.REVIEW_VECTORS.values() if "ablation" in c))
         self.assertGreater(compared["ablations"], 0, "floor: no ablation was compared")
         self.assertEqual(compared["at a revision"], len(self.REVISION_LABELS))
-        self.assertEqual(control, ("REFUSE", True),
-                         f"floor: {self.GATE_CONTROL} must refuse on main and read its truth on the head, got {control}")
+        self.assertNotIn(self.GATE_CONTROL, KNOWN_FAIL_OPEN, "floor: the gate control is a CLOSED known fail-open")
+        self.assertNotIn("known_fail_open", self.REVIEW_VECTORS[self.GATE_CONTROL],
+                         "floor: the gate control carries no known_fail_open pin")
+        self.assertEqual(control, (True, True),
+                         f"floor: {self.GATE_CONTROL} must read below its truth on main and refuse or read its truth on "
+                         f"the head, got (main below truth, head refuses or at truth) = {control}")
 
     def test_review_vector_closed_lists_hold(self):
         """The data-only closed lists the review vectors rest on, apart from any reading: REVIEW_CONTROLS and

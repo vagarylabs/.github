@@ -96,13 +96,14 @@ KNOWN_FAIL_OPEN = {
     # D1 and D2 CLOSED (root 59820 (a), cli, 2026-12-06): the seven D1 vectors refuse at held_in (a value held in an
     # object the file writes in place, or in a parameter or unassigned object) and the three D2 vectors at an unreadable
     # name (an import as well as an assignment; a later star import). Their pins left the json in the same commit.
-    "KFO_D3_K1a_chain_two_links": "D3", "KFO_D3_K1f_toplevel_link_to_shared": "D3",
-    "KFO_D3_K1g_toplevel_link_unowned": "D3",
+    # D3 CLOSED (root 59820 (a), cli, 2026-12-06): K1a reads every holder of a link chain (link_hops); a tracked
+    # top-level symlink is a top-level name, so K1f refuses (X08's rule) and K1g reads shared. Pins left the json.
     # D4 CLOSED (root 59820 (a), cli, 2026-12-06): reach_from credits a link target's package too, so K1jL reads a and
     # shared. Its pin left the json in the same commit.
     # C01-C04 CLOSED (root 59820 (a), cli, 2026-12-06): C01 and C02 read shared (literals_of, JS_LEADING); C03 and C04
     # refuse at "names a package directory only in part" (unowned_landing). Their pins left the json in the same commit.
-    "KFO_N3_A6_unowned_free_top_landing_external": "N3",
+    # N3 CLOSED (root 59820 (a), cli, 2026-12-06): a landing outside every package is reached as its literal names it,
+    # whatever the reach keyword, so A6 reads shared. Its pin left the json.
     # Root's ROWs of dotgithub-86 slice 2 (rule (b) reads only the key; reassign and addsitedir record no entry): an
     # undeclared entry with no literal tail, and every other rule-(b) case below truth (root's 13:01 condition (b)).
     # S2R CLOSED (root 59820 (a), cli, 2026-12-06): the seven refuse at "spells a path no read rule places" (a
@@ -123,12 +124,13 @@ KNOWN_FAIL_OPEN = {
     # by names: nine rows), B8 (ruling B2 not general: the eleven unseen forms beside one resolvable entry), K04 (a
     # PYTHONPATH in a workflow env) and B2 (the conftest landing credited only to the owning package). R6-2 to R6-5
     # remove each pin as its slice reads or refuses the input.
-    "A01_eval_parents3_reenter_own_name": "R6B6", "U_A_dirname4_beside_linked_sibling": "R6B6",
-    "U_A_dirname4_reenter_own_name": "R6B6",
+    # R6B6 CLOSED (root 59820 (a), cli, 2026-12-06): the three refuse at "climbs above the checkout and descends
+    # again". Pins left the json.
     # R6K04 and R6B2 CLOSED (root 59820 (a), cli, 2026-12-06): K04 refuses at "sets PYTHONPATH, which puts directories
     # on the import path" and N13e at "a package nested beneath it"; pins left the json.
-    "P04_eval_zip_on_path": "R6B5", "P04b_eval_zip_on_path_parents2": "R6B5", "U_P01_landing_is_tracked_symlink": "R6B5",
-    "U_P02_symlink_intermediate": "R6B5", "U_P03_symlink_then_dotdot": "R6B5", "U_P04_zip_on_path": "R6B5",
+    # R6B5 CLOSED (root 59820 (a), cli, 2026-12-06): P04, P04b and U_P04 refuse at "is a tracked file, not a
+    # directory: an archive on the path"; U_P03 at "the OS resolves the link before the parent step"; U_P01 and
+    # U_P02 read shared (the entry is applied at the link's target). Pins left the json.
     # R6-2 round 5 (B) reads U_E_C4, C4b and C4c at their truth (every tracked .py is parsed), and U_E_C4e refuses (its
     # unparseable sibling is UNPARSED_SUSPECT, root's condition of 2026-11-15 10:18): pins removed.
 }

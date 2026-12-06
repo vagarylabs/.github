@@ -2891,13 +2891,13 @@ def unread_loader_word(value) -> bool:
     return isinstance(value, str) and UNREAD_LOADER_WORD.search(value) is not None
 
 
-def python_file_facts(text: str, path: str, test_only=None) -> tuple[list[tuple[str, str, str, str | None]], set[str], list[tuple]]:
+def python_file_facts(text: str, path: str, test_only=None) -> tuple[list[tuple[str, str, str, str | tuple[str, ...] | None]], set[str], list[tuple]]:
     """One Python file's (sys.path entries, imported top-level names, loader sites), from one parse.
     - An entry is ("dir", repo-relative directory, which may start with `../` above the repository, key) or ("unknown",
       the text rule 6 reads, key), `key` the entry's own source as written (whitespace collapsed): the text an
       edge_scan.computed_imports `expr` names it by (the r5 sys.path rule, root's dotgithub-86 review, 2026-11-12).
       Each entry carries a fourth item, the literal text an "unknown" entry's path ends with (literal_tail, from the
-      AST), else None.
+      AST); for a "dir" entry the directories a `..` in it stepped out of (R6B5), else None.
     - The names are every top-level module imported by name: `import x`, `from x import y`, and a LITERAL
       `importlib.import_module("x")`, `__import__("x")` or `runpy.run_module("x")`, and (N3, root's ruling of 2026-11-12
       21:32) a LITERAL `importlib.resources.files("x")` or `read_text("x", ...)` anchor.
@@ -3037,6 +3037,21 @@ def python_file_facts(text: str, path: str, test_only=None) -> tuple[list[tuple[
             unread(name, "an assignment a later star import (`from ... import *`) may rebind")
     here = posixpath.dirname(path)
     FILE, UNKNOWN = ("file",), None
+    # R6B5 (root's B5 of github-86-r5fix, U_P03): every directory a `..` steps out of while an entry evaluates. The
+    # value is normalised lexically, but the OS resolves `tools/lnk/..` through the link, so the scan checks these.
+    crossed: list[str] = []
+
+    def lexical(raw: str) -> str:
+        parts: list[str] = []
+        for comp in raw.split("/"):
+            if comp in ("", "."):
+                continue
+            if comp == ".." and parts and parts[-1] != "..":
+                crossed.append(("/" if raw.startswith("/") else "") + "/".join(parts))
+                parts.pop()
+            else:
+                parts.append(comp)
+        return posixpath.normpath(raw)
 
     def up(value, n=1):
         if value is FILE:
@@ -3064,7 +3079,7 @@ def python_file_facts(text: str, path: str, test_only=None) -> tuple[list[tuple[
                         not (isinstance(aug.value, ast.Constant) and isinstance(aug.value.value, str)) or \
                         (aug.lineno, aug.col_offset) < (values[0].lineno, values[0].col_offset):
                     return UNKNOWN
-                value = posixpath.normpath(value + aug.value.value)
+                value = lexical(value + aug.value.value)
             return value
         if isinstance(node, ast.Call):
             f = node.func
@@ -3081,7 +3096,7 @@ def python_file_facts(text: str, path: str, test_only=None) -> tuple[list[tuple[
                 parts = [a.value for a in node.args[1:] if isinstance(a, ast.Constant) and isinstance(a.value, str)]
                 if base is UNKNOWN or base is FILE or len(parts) != len(node.args) - 1:
                     return UNKNOWN
-                return posixpath.normpath(posixpath.join(base, *parts))
+                return lexical(posixpath.join(base, *parts))
             # pathlib's literal edits on an evaluated path (spine, 2026-10-27: vagary-core's evidence app binds
             # `PACKAGE = Path(__file__).with_name("_qualification_contract")`, a package vendored inside it).
             if name in ("with_name", "with_suffix", "joinpath") and isinstance(f, ast.Attribute):
@@ -3096,7 +3111,7 @@ def python_file_facts(text: str, path: str, test_only=None) -> tuple[list[tuple[
                     return posixpath.normpath(posixpath.join(posixpath.dirname(current), consts[0]))
                 if name == "with_suffix":
                     return posixpath.splitext(current)[0] + consts[0]
-                return posixpath.normpath(posixpath.join(current, *consts))
+                return lexical(posixpath.join(current, *consts))
             return UNKNOWN
         if isinstance(node, ast.Attribute) and node.attr == "parent":
             inner = ev(node.value, depth + 1)
@@ -3110,7 +3125,7 @@ def python_file_facts(text: str, path: str, test_only=None) -> tuple[list[tuple[
             base = ev(node.left, depth + 1)
             if base is UNKNOWN or base is FILE or not (isinstance(node.right, ast.Constant) and isinstance(node.right.value, str)):
                 return UNKNOWN
-            return posixpath.normpath(posixpath.join(base, node.right.value))
+            return lexical(posixpath.join(base, node.right.value))
         return UNKNOWN
 
     def source(node) -> str:
@@ -3296,9 +3311,11 @@ def python_file_facts(text: str, path: str, test_only=None) -> tuple[list[tuple[
             raise ValueError(f"unresolved (a sys.path entry `{source(node)}` reads `{name}`, bound by {kind}, which the "
                              f"scan does not read) in {path}; bind it by a plain assignment, or write it from __file__ "
                              "with literal parts, which the scan maps")
+        crossed.clear()
         value = resolved(node)
+        # An evaluated entry's fourth field is the directories a `..` stepped out of (R6B5), for apply_entry's link check.
         entries.append(("unknown", text_of(node), source(node), literal_tail(node)) if value is None
-                       else ("dir", value, source(node), None))
+                       else ("dir", value, source(node), tuple(crossed) or None))
 
     def is_sep(part) -> bool:
         """`{os.sep}` / `{os.path.sep}` in an f-string: a separator, literal text (root's S05)."""
@@ -4942,7 +4959,10 @@ def import_closure(repo, es, roots, owner, by_dir, revision, environment, exclud
                                                           test_files_computed_imports_reach(declared, owner, tracked)))
         return path not in code_imported[0]
     # Top-level directories outside every package: the tracked ones, and every declared reader directory.
-    outside_tops = ({p.split("/")[0] for p in tracked if "/" in p} | set(es.get("reader_dirs") or [])) - package_tops
+    # D3 of #84 (root, 2026-11-12): a tracked top-level SYMLINK (`lib -> packages/shared`) is a top-level directory a
+    # literal may name too; built only from paths with "/", `f"{source}/lib/m.py"` named no top and read [].
+    outside_tops = ({p.split("/")[0] for p in tracked if "/" in p} | set(es.get("reader_dirs") or [])
+                    | {p for p, mode in tracked.items() if "/" not in p and mode == "120000"}) - package_tops
     # F1 (root, 2026-11-12): a PACKAGE top too (`packages/shared` holds a package but is not a scan root), else an
     # unevaluable entry into another package's directory read as a residual while its module was imported from it.
     named_tops = outside_tops | package_tops  # what an unevaluated path may not name (rule 6)
@@ -4956,18 +4976,30 @@ def import_closure(repo, es, roots, owner, by_dir, revision, environment, exclud
                    for p in patterns)
 
     def resolve_links(path: str) -> str:
+        return link_hops(path)[-1]
+
+    def link_hops(path: str) -> list[str]:
+        """`path` and the path after each link resolve_links replaces, in order: a load through a two-link chain reads
+        every holder's link, not only the first's and the target's (D3 of #84, K1a)."""
+        hops = [path]
         for _ in range(40):
-            parts = path.split("/")
+            parts = hops[-1].split("/")
             for k in range(1, len(parts) + 1):
                 prefix = "/".join(parts[:k])
                 if tracked.get(prefix) == "120000":
                     link = (read_source(repo, prefix, revision, environment) if revision
                             else os.readlink(repo / prefix))
-                    path = posixpath.normpath(posixpath.join(posixpath.dirname(prefix), link.strip(), *parts[k:]))
+                    hops.append(posixpath.normpath(posixpath.join(posixpath.dirname(prefix), link.strip(), *parts[k:])))
                     break
             else:
-                return path
-        raise ValueError(f"unresolved (a symlink loop) at {path}")
+                return hops
+        raise ValueError(f"unresolved (a symlink loop) at {hops[-1]}")
+
+    def link_in(path: str) -> str | None:
+        """The first component prefix of `path` (itself included) that is a tracked symlink, or None."""
+        parts = path.split("/")
+        return next((p for p in ("/".join(parts[:k]) for k in range(1, len(parts) + 1)) if tracked.get(p) == "120000"),
+                    None)
 
     def files_of(target: str) -> list[str]:
         """The tracked files a reached path names, or [] when it names none (the caller then maps or refuses it; a
@@ -5458,9 +5490,16 @@ def import_closure(repo, es, roots, owner, by_dir, revision, environment, exclud
                 # holder's, so `packages/pk/link/m.py` with link -> ../../services/r read [] from services/r/x.py).
                 # X08b (`packages/link`, a link under no package, -> shared) credits shared, the target's owner; from a
                 # PACKAGE caller that link still refuses above, as before (X08).
-                landed = {found for x in landings for found in (owner(x), owner(resolve_links(x)))} - {None, owner(path)}
+                # D3 of #84 (K1a): every holder along a link CHAIN is credited, not only the first and the target
+                # (`services/a/link -> ../b/link2 -> ../../packages/shared` reads a, b and shared).
+                landed = {owner(hop) for x in landings for hop in link_hops(x)} - {None, owner(path)}
+                # N3 of #84: a landing on a tracked path outside every package (`tools/t.py`) is reached as its literal
+                # names it, whatever the reach keyword says (the reach ADDS to the landing, as for a package landing),
+                # so the outside-file closure carries what that file itself loads.
+                free_landings = sorted(x for x in landings if owner(x) is None and (x in tracked or x in tracked_dirs))
             else:
                 landed = set()
+                free_landings = []
             entry = by_site.get((path, expr))
             if entry is None:
                 raise ValueError(f"unresolved (an undeclared computed import `{expr}`; declare it in "
@@ -5476,6 +5515,8 @@ def import_closure(repo, es, roots, owner, by_dir, revision, environment, exclud
                 credit_package(path, owner(path), other)
             for found in sorted(landed):
                 credit_package(path, owner(path), found)
+            for target in free_landings:
+                reach_from(path, target)
             if isinstance(entry["reach"], list):
                 for target in entry["reach"]:
                     reach_from(path, posixpath.normpath(target))
@@ -5587,8 +5628,9 @@ def import_closure(repo, es, roots, owner, by_dir, revision, environment, exclud
         return sorted(landings), sorted(set(links)), sorted(set(beside)), sorted(added - landings)
 
     def apply_entry(package: str, source: str, kind: str, value: str, where: str, what: str = "sys.path entry",
-                    key: str | None = None, tail: str | None = None) -> None:
+                    key: str | None = None, tail: str | tuple[str, ...] | None = None) -> None:
         declared = by_site.get((where, key)) if key is not None else None
+        crossed = tail if kind == "dir" and isinstance(tail, tuple) else ()  # R6B5: what a `..` stepped out of
         tail = entry_tail(tail, key) if kind == "unknown" and key is not None else None
         # The parent-step route is judged BEFORE the no-tail refusal (slice 2 fix stacked on slice 3, 2026-11-12): a
         # bare parent-step literal is read by its landings, declared or not; the no-tail refusal is for a declared
@@ -5702,6 +5744,21 @@ def import_closure(repo, es, roots, owner, by_dir, revision, environment, exclud
                                  f"written, with the directories it reaches) in {where}")
             residual_sites.append((where, key if key is not None else value))
             return  # an entry naming no parent step, no top-level directory and no tracked directory: a residual
+        for stepped in crossed:
+            # R6B5 (root's B5 of github-86-r5fix, U_P03): `tools/lnk/../packages/x` normalises lexically to
+            # tools/packages/x, but the OS steps out of the link's TARGET; a `..` after a symlink component refuses.
+            link = link_in(stepped)
+            if link is not None:
+                raise ValueError(f"unresolved (the {what} `{key or value}` steps out of {stepped} with `..` after {link}, "
+                                 "a tracked symlink: the OS resolves the link before the parent step, so the directory "
+                                 f"it lands in is not {value}) in {where}")
+        if value.startswith("../") and any(part != ".." for part in value.split("/")):
+            # R6B6 (root's B6 of github-86-r5fix: A01, U_A_dirname4_*): an evaluated entry that climbs above the checkout
+            # and descends again (`../vectors/packages/shared`) may re-enter the checkout by its own directory name or
+            # a link beside it, which the scan cannot see; it refuses rather than read nothing.
+            raise ValueError(f"unresolved (the {what} {value} climbs above the checkout and descends again, where it "
+                             "may re-enter the checkout by its directory name or a link beside it, which the scan "
+                             f"cannot see) in {where}")
         if value == ".." or value.startswith("../"):
             return  # above the repository: nothing tracked is imported from there
         # Root's B5 of the round-5 STACK CHANGES (N24, N28, and their evaluated twins N24e, N28e): a directory on the
@@ -5713,6 +5770,20 @@ def import_closure(repo, es, roots, owner, by_dir, revision, environment, exclud
                 form = "a symlink inside the landing" if tracked.get(held) == "120000" else "a sourceless .pyc"
                 raise ValueError(f"unresolved (the {what} {value} holds {held}, {form}: the scan reads neither a link's "
                                  f"target nor compiled code, so what an import loads from there is unknown) in {where}")
+        hops = link_hops(value)
+        if len(hops) > 1:
+            # R6B5 (U_P01, U_P02): the landing IS a tracked symlink, or one stands in it as a component, which the strict
+            # prefix test above does not see. The OS follows the link, so the entry lands in its target: every holder
+            # along the chain is credited (as a loader's link is, D3) and the target is applied as the entry.
+            for hop in hops[:-1]:
+                if owner(hop) not in (None, package):
+                    deps[package].add(owner(hop))
+            apply_entry(package, source, "dir", hops[-1], where, what)
+            return
+        if tracked.get(value) is not None:
+            # R6B5 (P04, P04b, U_P04): the landing is a tracked FILE, a zip archive Python's zipimport loads modules from.
+            raise ValueError(f"unresolved (the {what} {value} is a tracked file, not a directory: an archive on the path "
+                             f"(zipimport) loads modules the scan does not read) in {where}")
         found = owner(value)
         if found is not None:
             # Root's B5 of the slice 3 CHANGES: an owned directory on the path imports, by name, the packages nested

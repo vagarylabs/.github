@@ -368,7 +368,7 @@
   },
   "KFO_D3_K1f_toplevel_link_to_shared": {
    "question": "#84 dated known fail-open D3",
-   "expect": "read",
+   "expect": "refuse",
    "ext": "py",
    "file": "services/r/x.py",
    "src": "import runpy\ndef f(source):\n    runpy.run_path(f\"{source}/lib/m.py\")\n",
@@ -406,13 +406,8 @@
    "symlinks": {
     "lib": "packages/shared"
    },
-   "note": "Root's probe K1f_toplevel_link_to_shared (r4pr84e/adv_e.json), converted field for field.",
-   "known_fail_open": {
-    "gap": "D3",
-    "until": "2026-12-09",
-    "today": [],
-    "record": "lanes/root/reviews/dotgithub-84-1112.md"
-   }
+   "note": "Root's probe K1f_toplevel_link_to_shared (r4pr84e/adv_e.json), converted field for field. Gap D3 CLOSED (root 59820 (a), 2026-12-06): a tracked top-level symlink is a top-level directory a literal may name, so from an owned caller the load leaves its package and refuses (X08's rule); the known_fail_open pin (today []) left with it.",
+   "expected_rule": "a computed Python load that may leave its package"
   },
   "KFO_D3_K1g_toplevel_link_unowned": {
    "question": "#84 dated known fail-open D3",
@@ -455,13 +450,7 @@
    "symlinks": {
     "lib": "packages/shared"
    },
-   "note": "Root's probe K1g_toplevel_link_unowned (r4pr84e/adv_e.json), converted field for field.",
-   "known_fail_open": {
-    "gap": "D3",
-    "until": "2026-12-09",
-    "today": [],
-    "record": "lanes/root/reviews/dotgithub-84-1112.md"
-   }
+   "note": "Root's probe K1g_toplevel_link_unowned (r4pr84e/adv_e.json), converted field for field. Gap D3 CLOSED (root 59820 (a), 2026-12-06): a tracked top-level symlink is a top-level directory a literal may name, so the unowned caller is credited through the link's target (as X08b), reading shared; the known_fail_open pin (today []) left with it."
   },
   "KFO_D3_K1a_chain_two_links": {
    "question": "#84 dated known fail-open D3",
@@ -506,16 +495,7 @@
     "services/a/link": "../b/link2",
     "services/b/link2": "../../packages/shared"
    },
-   "note": "Root's probe K1a_chain_two_links (r4pr84e/adv_e.json), converted field for field.",
-   "known_fail_open": {
-    "gap": "D3",
-    "until": "2026-12-09",
-    "today": [
-     "a",
-     "shared"
-    ],
-    "record": "lanes/root/reviews/dotgithub-84-1112.md"
-   }
+   "note": "Root's probe K1a_chain_two_links (r4pr84e/adv_e.json), converted field for field. Gap D3 CLOSED (root 59820 (a), 2026-12-06): every holder along a link CHAIN is credited (link_hops), so it reads a, b and shared; the known_fail_open pin (today ['a', 'shared']) left with it."
   },
   "KFO_D4_K1jL_single_link_literal_twin": {
    "question": "#84 dated known fail-open D4",
@@ -749,13 +729,7 @@
     "packages/shared/m.py": "X=1\n",
     "tools/t.py": "import os, runpy\nrunpy.run_path(os.path.join(os.path.dirname(__file__), \"../packages/shared/m.py\"))\n"
    },
-   "note": "Root's probe A6_unowned_free_top_landing_external (r4pr84d/adv_d.json), converted field for field.",
-   "known_fail_open": {
-    "gap": "N3",
-    "until": "2026-12-09",
-    "today": [],
-    "record": "lanes/root/reviews/dotgithub-84-1112.md"
-   }
+   "note": "Root's probe A6_unowned_free_top_landing_external (r4pr84d/adv_d.json), converted field for field. Gap N3 CLOSED (root 59820 (a), 2026-12-06): a landing on a tracked path outside every package is reached as its literal names it, whatever the reach keyword says, so the outside file's own loads are carried and it reads shared; the known_fail_open pin (today []) left with it."
   },
   "A01_multiline_join_computed": {
    "expect": "read",
@@ -23318,14 +23292,9 @@
    },
    "checkout": "vectors",
    "fixture_parent": "A01_eval_parents3_reenter_own_name",
-   "expect": "read",
-   "known_fail_open": {
-    "gap": "R6B6",
-    "until": "2026-12-09",
-    "today": [],
-    "record": "lanes/root/reviews/github-86-r5fix-1112.md"
-   },
-   "note": "root's round-6 CHANGES of dotgithub-86 (lanes/root/reviews/github-86-r5fix-1112.md, CHANGES at ff414447542b, 16:13 2026-11-12), input A01_eval_parents3_reenter_own_name of root's 111 (/tmp/r4pr86r5/cases.json), fixture copied verbatim: files, links, env and cfg as root's harness built them (fx/A01_eval_parents3_reenter_own_name/<checkout>, cfg.json). Below truth on main, the parent and the head (root's B6): a dated known fail-open pinned at the head's reading until 2026-11-28; the R6 slice that reads it removes the pin."
+   "expect": "refuse",
+   "expected_rule": "climbs above the checkout and descends again",
+   "note": "Gap R6B6 CLOSED (root 59820 (a), 2026-12-06): an evaluated entry that climbs above the checkout and descends again may re-enter it by its own name, so it refuses; the known_fail_open pin (today []) left with it.root's round-6 CHANGES of dotgithub-86 (lanes/root/reviews/github-86-r5fix-1112.md, CHANGES at ff414447542b, 16:13 2026-11-12), input A01_eval_parents3_reenter_own_name of root's 111 (/tmp/r4pr86r5/cases.json), fixture copied verbatim: files, links, env and cfg as root's harness built them (fx/A01_eval_parents3_reenter_own_name/<checkout>, cfg.json). Below truth on main, the parent and the head (root's B6): a dated known fail-open pinned at the head's reading until 2026-11-28; the R6 slice that reads it removes the pin."
   },
   "A02_eval_join_reenter_own_name": {
    "question": "dotgithub-86 round-6 CHANGES (root's 111 inputs)",
@@ -24938,14 +24907,9 @@
    },
    "checkout": "vectors",
    "fixture_parent": "P04_eval_zip_on_path",
-   "expect": "read",
-   "known_fail_open": {
-    "gap": "R6B5",
-    "until": "2026-12-09",
-    "today": [],
-    "record": "lanes/root/reviews/github-86-r5fix-1112.md"
-   },
-   "note": "root's round-6 CHANGES of dotgithub-86 (lanes/root/reviews/github-86-r5fix-1112.md, CHANGES at ff414447542b, 16:13 2026-11-12), input P04_eval_zip_on_path of root's 111 (/tmp/r4pr86r5/cases.json), fixture copied verbatim: files, links, env and cfg as root's harness built them (fx/P04_eval_zip_on_path/<checkout>, cfg.json). Below truth on main, the parent and the head (root's B5): a dated known fail-open pinned at the head's reading until 2026-11-28; the R6 slice that reads it removes the pin."
+   "expect": "refuse",
+   "expected_rule": "is a tracked file, not a directory: an archive on the path",
+   "note": "Gap R6B5 CLOSED (root 59820 (a), 2026-12-06): an evaluated entry landing on a tracked FILE (a zip zipimport loads) refuses; the known_fail_open pin (today []) left with it.root's round-6 CHANGES of dotgithub-86 (lanes/root/reviews/github-86-r5fix-1112.md, CHANGES at ff414447542b, 16:13 2026-11-12), input P04_eval_zip_on_path of root's 111 (/tmp/r4pr86r5/cases.json), fixture copied verbatim: files, links, env and cfg as root's harness built them (fx/P04_eval_zip_on_path/<checkout>, cfg.json). Below truth on main, the parent and the head (root's B5): a dated known fail-open pinned at the head's reading until 2026-11-28; the R6 slice that reads it removes the pin."
   },
   "P04b_eval_zip_on_path_parents2": {
    "question": "dotgithub-86 round-6 CHANGES (root's 111 inputs)",
@@ -24981,14 +24945,9 @@
    },
    "checkout": "vectors",
    "fixture_parent": "P04b_eval_zip_on_path_parents2",
-   "expect": "read",
-   "known_fail_open": {
-    "gap": "R6B5",
-    "until": "2026-12-09",
-    "today": [],
-    "record": "lanes/root/reviews/github-86-r5fix-1112.md"
-   },
-   "note": "root's round-6 CHANGES of dotgithub-86 (lanes/root/reviews/github-86-r5fix-1112.md, CHANGES at ff414447542b, 16:13 2026-11-12), input P04b_eval_zip_on_path_parents2 of root's 111 (/tmp/r4pr86r5/cases4.json), fixture copied verbatim: files, links, env and cfg as root's harness built them (fx/P04b_eval_zip_on_path_parents2/<checkout>, cfg.json). Below truth on main, the parent and the head (root's B5): a dated known fail-open pinned at the head's reading until 2026-11-28; the R6 slice that reads it removes the pin."
+   "expect": "refuse",
+   "expected_rule": "is a tracked file, not a directory: an archive on the path",
+   "note": "Gap R6B5 CLOSED (root 59820 (a), 2026-12-06): an evaluated entry landing on a tracked FILE (a zip zipimport loads) refuses; the known_fail_open pin (today []) left with it.root's round-6 CHANGES of dotgithub-86 (lanes/root/reviews/github-86-r5fix-1112.md, CHANGES at ff414447542b, 16:13 2026-11-12), input P04b_eval_zip_on_path_parents2 of root's 111 (/tmp/r4pr86r5/cases4.json), fixture copied verbatim: files, links, env and cfg as root's harness built them (fx/P04b_eval_zip_on_path_parents2/<checkout>, cfg.json). Below truth on main, the parent and the head (root's B5): a dated known fail-open pinned at the head's reading until 2026-11-28; the R6 slice that reads it removes the pin."
   },
   "P05_generated_start_symlink": {
    "question": "dotgithub-86 round-6 CHANGES (root's 111 inputs)",
@@ -25695,14 +25654,9 @@
    },
    "checkout": "vectors",
    "fixture_parent": "U_A_dirname4_beside_linked_sibling",
-   "expect": "read",
-   "known_fail_open": {
-    "gap": "R6B6",
-    "until": "2026-12-09",
-    "today": [],
-    "record": "lanes/root/reviews/github-86-r5fix-1112.md"
-   },
-   "note": "root's round-6 CHANGES of dotgithub-86 (lanes/root/reviews/github-86-r5fix-1112.md, CHANGES at ff414447542b, 16:13 2026-11-12), input U_A_dirname4_beside_linked_sibling of root's 111 (/tmp/r4pr86r5/cases2.json), fixture copied verbatim: files, links, env and cfg as root's harness built them (fx/U_A_dirname4_beside_linked_sibling/<checkout>, cfg.json). Below truth on main, the parent and the head (root's B6): a dated known fail-open pinned at the head's reading until 2026-11-28; the R6 slice that reads it removes the pin."
+   "expect": "refuse",
+   "expected_rule": "climbs above the checkout and descends again",
+   "note": "Gap R6B6 CLOSED (root 59820 (a), 2026-12-06): an evaluated entry that climbs above the checkout and descends again may re-enter it through a link beside it, so it refuses; the known_fail_open pin (today []) left with it.root's round-6 CHANGES of dotgithub-86 (lanes/root/reviews/github-86-r5fix-1112.md, CHANGES at ff414447542b, 16:13 2026-11-12), input U_A_dirname4_beside_linked_sibling of root's 111 (/tmp/r4pr86r5/cases2.json), fixture copied verbatim: files, links, env and cfg as root's harness built them (fx/U_A_dirname4_beside_linked_sibling/<checkout>, cfg.json). Below truth on main, the parent and the head (root's B6): a dated known fail-open pinned at the head's reading until 2026-11-28; the R6 slice that reads it removes the pin."
   },
   "U_A_dirname4_reenter_own_name": {
    "question": "dotgithub-86 round-6 CHANGES (root's 111 inputs)",
@@ -25735,14 +25689,9 @@
    },
    "checkout": "vectors",
    "fixture_parent": "U_A_dirname4_reenter_own_name",
-   "expect": "read",
-   "known_fail_open": {
-    "gap": "R6B6",
-    "until": "2026-12-09",
-    "today": [],
-    "record": "lanes/root/reviews/github-86-r5fix-1112.md"
-   },
-   "note": "root's round-6 CHANGES of dotgithub-86 (lanes/root/reviews/github-86-r5fix-1112.md, CHANGES at ff414447542b, 16:13 2026-11-12), input U_A_dirname4_reenter_own_name of root's 111 (/tmp/r4pr86r5/cases2.json), fixture copied verbatim: files, links, env and cfg as root's harness built them (fx/U_A_dirname4_reenter_own_name/<checkout>, cfg.json). Below truth on main, the parent and the head (root's B6): a dated known fail-open pinned at the head's reading until 2026-11-28; the R6 slice that reads it removes the pin."
+   "expect": "refuse",
+   "expected_rule": "climbs above the checkout and descends again",
+   "note": "Gap R6B6 CLOSED (root 59820 (a), 2026-12-06): an evaluated entry that climbs above the checkout and descends again may re-enter it by its own name, so it refuses; the known_fail_open pin (today []) left with it.root's round-6 CHANGES of dotgithub-86 (lanes/root/reviews/github-86-r5fix-1112.md, CHANGES at ff414447542b, 16:13 2026-11-12), input U_A_dirname4_reenter_own_name of root's 111 (/tmp/r4pr86r5/cases2.json), fixture copied verbatim: files, links, env and cfg as root's harness built them (fx/U_A_dirname4_reenter_own_name/<checkout>, cfg.json). Below truth on main, the parent and the head (root's B6): a dated known fail-open pinned at the head's reading until 2026-11-28; the R6 slice that reads it removes the pin."
   },
   "U_E_C4_semicolon": {
    "question": "dotgithub-86 round-6 CHANGES (root's 111 inputs)",
@@ -26213,13 +26162,7 @@
    "checkout": "vectors",
    "fixture_parent": "U_P01_landing_is_tracked_symlink",
    "expect": "read",
-   "known_fail_open": {
-    "gap": "R6B5",
-    "until": "2026-12-09",
-    "today": [],
-    "record": "lanes/root/reviews/github-86-r5fix-1112.md"
-   },
-   "note": "root's round-6 CHANGES of dotgithub-86 (lanes/root/reviews/github-86-r5fix-1112.md, CHANGES at ff414447542b, 16:13 2026-11-12), input U_P01_landing_is_tracked_symlink of root's 111 (/tmp/r4pr86r5/cases2.json), fixture copied verbatim: files, links, env and cfg as root's harness built them (fx/U_P01_landing_is_tracked_symlink/<checkout>, cfg.json). Below truth on main, the parent and the head (root's B5): a dated known fail-open pinned at the head's reading until 2026-11-28; the R6 slice that reads it removes the pin."
+   "note": "Gap R6B5 CLOSED (root 59820 (a), 2026-12-06): an evaluated entry landing ON a tracked symlink is applied at the link's target (the OS follows it), every holder credited, so it reads shared; the known_fail_open pin (today []) left with it.root's round-6 CHANGES of dotgithub-86 (lanes/root/reviews/github-86-r5fix-1112.md, CHANGES at ff414447542b, 16:13 2026-11-12), input U_P01_landing_is_tracked_symlink of root's 111 (/tmp/r4pr86r5/cases2.json), fixture copied verbatim: files, links, env and cfg as root's harness built them (fx/U_P01_landing_is_tracked_symlink/<checkout>, cfg.json). Below truth on main, the parent and the head (root's B5): a dated known fail-open pinned at the head's reading until 2026-11-28; the R6 slice that reads it removes the pin."
   },
   "U_P02_symlink_intermediate": {
    "question": "dotgithub-86 round-6 CHANGES (root's 111 inputs)",
@@ -26256,13 +26199,7 @@
    "checkout": "vectors",
    "fixture_parent": "U_P02_symlink_intermediate",
    "expect": "read",
-   "known_fail_open": {
-    "gap": "R6B5",
-    "until": "2026-12-09",
-    "today": [],
-    "record": "lanes/root/reviews/github-86-r5fix-1112.md"
-   },
-   "note": "root's round-6 CHANGES of dotgithub-86 (lanes/root/reviews/github-86-r5fix-1112.md, CHANGES at ff414447542b, 16:13 2026-11-12), input U_P02_symlink_intermediate of root's 111 (/tmp/r4pr86r5/cases2.json), fixture copied verbatim: files, links, env and cfg as root's harness built them (fx/U_P02_symlink_intermediate/<checkout>, cfg.json). Below truth on main, the parent and the head (root's B5): a dated known fail-open pinned at the head's reading until 2026-11-28; the R6 slice that reads it removes the pin."
+   "note": "Gap R6B5 CLOSED (root 59820 (a), 2026-12-06): an evaluated entry with a tracked symlink as an intermediate component is applied at the link's target (the OS follows it), every holder credited, so it reads shared; the known_fail_open pin (today []) left with it.root's round-6 CHANGES of dotgithub-86 (lanes/root/reviews/github-86-r5fix-1112.md, CHANGES at ff414447542b, 16:13 2026-11-12), input U_P02_symlink_intermediate of root's 111 (/tmp/r4pr86r5/cases2.json), fixture copied verbatim: files, links, env and cfg as root's harness built them (fx/U_P02_symlink_intermediate/<checkout>, cfg.json). Below truth on main, the parent and the head (root's B5): a dated known fail-open pinned at the head's reading until 2026-11-28; the R6 slice that reads it removes the pin."
   },
   "U_P03_symlink_then_dotdot": {
    "question": "dotgithub-86 round-6 CHANGES (root's 111 inputs)",
@@ -26300,14 +26237,9 @@
    },
    "checkout": "vectors",
    "fixture_parent": "U_P03_symlink_then_dotdot",
-   "expect": "read",
-   "known_fail_open": {
-    "gap": "R6B5",
-    "until": "2026-12-09",
-    "today": [],
-    "record": "lanes/root/reviews/github-86-r5fix-1112.md"
-   },
-   "note": "root's round-6 CHANGES of dotgithub-86 (lanes/root/reviews/github-86-r5fix-1112.md, CHANGES at ff414447542b, 16:13 2026-11-12), input U_P03_symlink_then_dotdot of root's 111 (/tmp/r4pr86r5/cases2.json), fixture copied verbatim: files, links, env and cfg as root's harness built them (fx/U_P03_symlink_then_dotdot/<checkout>, cfg.json). Below truth on main, the parent and the head (root's B5): a dated known fail-open pinned at the head's reading until 2026-11-28; the R6 slice that reads it removes the pin."
+   "expect": "refuse",
+   "expected_rule": "the OS resolves the link before the parent step",
+   "note": "Gap R6B5 CLOSED (root 59820 (a), 2026-12-06): an evaluated entry whose `..` steps out of a tracked symlink lands where the OS resolves the link, not where normpath says, so it refuses; the known_fail_open pin (today []) left with it.root's round-6 CHANGES of dotgithub-86 (lanes/root/reviews/github-86-r5fix-1112.md, CHANGES at ff414447542b, 16:13 2026-11-12), input U_P03_symlink_then_dotdot of root's 111 (/tmp/r4pr86r5/cases2.json), fixture copied verbatim: files, links, env and cfg as root's harness built them (fx/U_P03_symlink_then_dotdot/<checkout>, cfg.json). Below truth on main, the parent and the head (root's B5): a dated known fail-open pinned at the head's reading until 2026-11-28; the R6 slice that reads it removes the pin."
   },
   "U_P04_zip_on_path": {
    "question": "dotgithub-86 round-6 CHANGES (root's 111 inputs)",
@@ -26341,14 +26273,9 @@
    },
    "checkout": "vectors",
    "fixture_parent": "U_P04_zip_on_path",
-   "expect": "read",
-   "known_fail_open": {
-    "gap": "R6B5",
-    "until": "2026-12-09",
-    "today": [],
-    "record": "lanes/root/reviews/github-86-r5fix-1112.md"
-   },
-   "note": "root's round-6 CHANGES of dotgithub-86 (lanes/root/reviews/github-86-r5fix-1112.md, CHANGES at ff414447542b, 16:13 2026-11-12), input U_P04_zip_on_path of root's 111 (/tmp/r4pr86r5/cases2.json), fixture copied verbatim: files, links, env and cfg as root's harness built them (fx/U_P04_zip_on_path/<checkout>, cfg.json). Below truth on main, the parent and the head (root's B5): a dated known fail-open pinned at the head's reading until 2026-11-28; the R6 slice that reads it removes the pin."
+   "expect": "refuse",
+   "expected_rule": "is a tracked file, not a directory: an archive on the path",
+   "note": "Gap R6B5 CLOSED (root 59820 (a), 2026-12-06): an evaluated entry landing on a tracked FILE (a zip zipimport loads) refuses; the known_fail_open pin (today []) left with it.root's round-6 CHANGES of dotgithub-86 (lanes/root/reviews/github-86-r5fix-1112.md, CHANGES at ff414447542b, 16:13 2026-11-12), input U_P04_zip_on_path of root's 111 (/tmp/r4pr86r5/cases2.json), fixture copied verbatim: files, links, env and cfg as root's harness built them (fx/U_P04_zip_on_path/<checkout>, cfg.json). Below truth on main, the parent and the head (root's B5): a dated known fail-open pinned at the head's reading until 2026-11-28; the R6 slice that reads it removes the pin."
   },
   "U_P07_pyc_eval": {
    "question": "dotgithub-86 round-6 CHANGES (root's 111 inputs)",

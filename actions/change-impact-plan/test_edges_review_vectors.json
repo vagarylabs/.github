@@ -7793,13 +7793,12 @@
    "files": {
     "packages/shared/shared_mod.py": "X=1\n"
    },
-   "expect": "residual",
+   "expect": "refuse",
    "truth": [
     "shared"
    ],
-   "note": "K1 dated residual (review by 2026-12-10): p = \"harmless\" at module level, def prepare(p): sys.path.insert(0, p): a parameter shadows the module name, so the entry is a bare parameter, which names no parent step and no top-level directory (README residual); the module-level assignment is read beside it, never instead of it",
-   "reads": [],
-   "review_by": "2026-12-10"
+   "note": "K1 dated residual (review by 2026-12-10): p = \"harmless\" at module level, def prepare(p): sys.path.insert(0, p): a parameter shadows the module name, so the entry is a bare parameter, which names no parent step and no top-level directory (README residual); the module-level assignment is read beside it, never instead of it. RESOLVED before its review date by the S2R closure (root 59820 (a), 2026-12-06): a bare name that is the file's only kind of sys.path site refuses, so this residual (reads [], truth ['shared']) is now a refuse vector on that rule.",
+   "expected_rule": "spells a path no read rule places"
   },
   "R84_G11_js_backtick_parent_concat": {
    "ext": "mjs",
@@ -18168,14 +18167,9 @@
     "packages/shared_v2/v2_mod.py": "X = 1\n",
     "vendor/shared/keep.txt": "k\n"
    },
-   "expect": "read",
-   "known_fail_open": {
-    "gap": "S2R",
-    "until": "2026-12-09",
-    "today": [],
-    "record": "lanes/root/reviews/dotgithub-86-1112.md"
-   },
-   "note": "Root's probe case B1_name_undecl (/tmp/r4pr86s2/probe/cases.json, R4 of db92bfe, lanes/root/reviews/dotgithub-86-1112.md SLICE 2 CHANGES), converted field for field (probe.py's BASE files, its six packages beside the fixture's own). Root's ROW (rule (b) reads only the key): an undeclared entry with no literal tail (a name, the empty string) reads [] today; truth is the cwd's landing."
+   "expect": "refuse",
+   "expected_rule": "spells a path no read rule places",
+   "note": "Gap S2R CLOSED (root 59820 (a), 2026-12-06): a residual sys.path site that spells a path literal or names a value, and is the file's only kind of site, refuses; the known_fail_open pin (today []) left with it. Root's probe case B1_name_undecl (/tmp/r4pr86s2/probe/cases.json, R4 of db92bfe, lanes/root/reviews/dotgithub-86-1112.md SLICE 2 CHANGES), converted field for field (probe.py's BASE files, its six packages beside the fixture's own). Root's ROW (rule (b) reads only the key): an undeclared entry with no literal tail (a name, the empty string) reads [] today; truth is the cwd's landing."
   },
   "RC1T_B2_adjacent_decl": {
    "question": "dotgithub-86 slice 2 CHANGES B1/B2",
@@ -18769,14 +18763,9 @@
     "packages/shared_v2/v2_mod.py": "X = 1\n",
     "vendor/shared/keep.txt": "k\n"
    },
-   "expect": "read",
-   "known_fail_open": {
-    "gap": "S2R",
-    "until": "2026-12-09",
-    "today": [],
-    "record": "lanes/root/reviews/dotgithub-86-1112.md"
-   },
-   "note": "Root's probe case B4_empty_undecl (/tmp/r4pr86s2/probe/cases.json, R4 of db92bfe, lanes/root/reviews/dotgithub-86-1112.md SLICE 2 CHANGES), converted field for field (probe.py's BASE files, its six packages beside the fixture's own). Root's ROW (rule (b) reads only the key): an undeclared entry with no literal tail (a name, the empty string) reads [] today; truth is the cwd's landing."
+   "expect": "refuse",
+   "expected_rule": "spells a path no read rule places",
+   "note": "Gap S2R CLOSED (root 59820 (a), 2026-12-06): a residual sys.path site that spells a path literal or names a value, and is the file's only kind of site, refuses; the known_fail_open pin (today []) left with it. Root's probe case B4_empty_undecl (/tmp/r4pr86s2/probe/cases.json, R4 of db92bfe, lanes/root/reviews/dotgithub-86-1112.md SLICE 2 CHANGES), converted field for field (probe.py's BASE files, its six packages beside the fixture's own). Root's ROW (rule (b) reads only the key): an undeclared entry with no literal tail (a name, the empty string) reads [] today; truth is the cwd's landing."
   },
   "KFO_S2R_C_reassign_undecl": {
    "question": "dotgithub-86 slice 2 CHANGES B1/B2",
@@ -18990,14 +18979,9 @@
     "packages/shared_v2/v2_mod.py": "X = 1\n",
     "vendor/shared/keep.txt": "k\n"
    },
-   "expect": "read",
-   "known_fail_open": {
-    "gap": "S2R",
-    "until": "2026-12-09",
-    "today": [],
-    "record": "lanes/root/reviews/dotgithub-86-1112.md"
-   },
-   "note": "Root's probe case C_extend_name_undecl (/tmp/r4pr86s2/probe/cases.json, R4 of db92bfe, lanes/root/reviews/dotgithub-86-1112.md SLICE 2 CHANGES), converted field for field as KFO_S2R_B4_empty_undecl is. Root's ROW (rule (b) reads only the key: `sys.path.extend(L)` of a name) reads [] today; truth is the cwd's landing (root's 13:01 condition (b): every rule-(b) below-truth case is a dated known fail-open)."
+   "expect": "refuse",
+   "expected_rule": "spells a path no read rule places",
+   "note": "Gap S2R CLOSED (root 59820 (a), 2026-12-06): a residual sys.path site that spells a path literal or names a value, and is the file's only kind of site, refuses; the known_fail_open pin (today []) left with it. Root's probe case C_extend_name_undecl (/tmp/r4pr86s2/probe/cases.json, R4 of db92bfe, lanes/root/reviews/dotgithub-86-1112.md SLICE 2 CHANGES), converted field for field as KFO_S2R_B4_empty_undecl is. Root's ROW (rule (b) reads only the key: `sys.path.extend(L)` of a name) reads [] today; truth is the cwd's landing (root's 13:01 condition (b): every rule-(b) below-truth case is a dated known fail-open)."
   },
   "KFO_S2R_F_symlink_undecl": {
    "question": "dotgithub-86 slice 2 CHANGES B1/B2",
@@ -19070,14 +19054,9 @@
    "symlinks": {
     "packages/link": "shared"
    },
-   "expect": "read",
-   "known_fail_open": {
-    "gap": "S2R",
-    "until": "2026-12-09",
-    "today": [],
-    "record": "lanes/root/reviews/dotgithub-86-1112.md"
-   },
-   "note": "Root's probe case F_symlink_undecl (/tmp/r4pr86s2/probe/cases.json, R4 of db92bfe, lanes/root/reviews/dotgithub-86-1112.md SLICE 2 CHANGES), converted field for field as KFO_S2R_B4_empty_undecl is. Root's ROW (rule (b) reads only the key: an entry through a symlinked directory) reads [] today; truth is the cwd's landing (root's 13:01 condition (b): every rule-(b) below-truth case is a dated known fail-open)."
+   "expect": "refuse",
+   "expected_rule": "spells a path no read rule places",
+   "note": "Gap S2R CLOSED (root 59820 (a), 2026-12-06): a residual sys.path site that spells a path literal or names a value, and is the file's only kind of site, refuses; the known_fail_open pin (today []) left with it. Root's probe case F_symlink_undecl (/tmp/r4pr86s2/probe/cases.json, R4 of db92bfe, lanes/root/reviews/dotgithub-86-1112.md SLICE 2 CHANGES), converted field for field as KFO_S2R_B4_empty_undecl is. Root's ROW (rule (b) reads only the key: an entry through a symlinked directory) reads [] today; truth is the cwd's landing (root's 13:01 condition (b): every rule-(b) below-truth case is a dated known fail-open)."
   },
   "KFO_S2R_D_case_undecl": {
    "question": "dotgithub-86 slice 2 CHANGES B1/B2",
@@ -19147,14 +19126,9 @@
     "packages/shared_v2/v2_mod.py": "X = 1\n",
     "vendor/shared/keep.txt": "k\n"
    },
-   "expect": "read",
-   "known_fail_open": {
-    "gap": "S2R",
-    "until": "2026-12-09",
-    "today": [],
-    "record": "lanes/root/reviews/dotgithub-86-1112.md"
-   },
-   "note": "Root's probe case D_case_undecl (/tmp/r4pr86s2/probe/cases.json, R4 of db92bfe, lanes/root/reviews/dotgithub-86-1112.md SLICE 2 CHANGES), converted field for field as KFO_S2R_B4_empty_undecl is. Root's ROW (rule (b) family (below truth in root's db92bfe table, not named in its ROWS): a case-folded literal) reads [] today; truth is the cwd's landing (root's 13:01 condition (b): every rule-(b) below-truth case is a dated known fail-open)."
+   "expect": "refuse",
+   "expected_rule": "spells a path no read rule places",
+   "note": "Gap S2R CLOSED (root 59820 (a), 2026-12-06): a residual sys.path site that spells a path literal or names a value, and is the file's only kind of site, refuses; the known_fail_open pin (today []) left with it. Root's probe case D_case_undecl (/tmp/r4pr86s2/probe/cases.json, R4 of db92bfe, lanes/root/reviews/dotgithub-86-1112.md SLICE 2 CHANGES), converted field for field as KFO_S2R_B4_empty_undecl is. Root's ROW (rule (b) family (below truth in root's db92bfe table, not named in its ROWS): a case-folded literal) reads [] today; truth is the cwd's landing (root's 13:01 condition (b): every rule-(b) below-truth case is a dated known fail-open)."
   },
   "KFO_S2R_D_abs_undecl": {
    "question": "dotgithub-86 slice 2 CHANGES B1/B2",
@@ -19224,14 +19198,9 @@
     "packages/shared_v2/v2_mod.py": "X = 1\n",
     "vendor/shared/keep.txt": "k\n"
    },
-   "expect": "read",
-   "known_fail_open": {
-    "gap": "S2R",
-    "until": "2026-12-09",
-    "today": [],
-    "record": "lanes/root/reviews/dotgithub-86-1112.md"
-   },
-   "note": "Root's probe case D_abs_undecl (/tmp/r4pr86s2/probe/cases.json, R4 of db92bfe, lanes/root/reviews/dotgithub-86-1112.md SLICE 2 CHANGES), converted field for field as KFO_S2R_B4_empty_undecl is. Root's ROW (rule (b) family (below truth in root's db92bfe table, not named in its ROWS): an absolute literal) reads [] today; truth is the cwd's landing (root's 13:01 condition (b): every rule-(b) below-truth case is a dated known fail-open)."
+   "expect": "refuse",
+   "expected_rule": "spells a path no read rule places",
+   "note": "Gap S2R CLOSED (root 59820 (a), 2026-12-06): a residual sys.path site that spells a path literal or names a value, and is the file's only kind of site, refuses; the known_fail_open pin (today []) left with it. Root's probe case D_abs_undecl (/tmp/r4pr86s2/probe/cases.json, R4 of db92bfe, lanes/root/reviews/dotgithub-86-1112.md SLICE 2 CHANGES), converted field for field as KFO_S2R_B4_empty_undecl is. Root's ROW (rule (b) family (below truth in root's db92bfe table, not named in its ROWS): an absolute literal) reads [] today; truth is the cwd's landing (root's 13:01 condition (b): every rule-(b) below-truth case is a dated known fail-open)."
   },
   "KFO_S2R_D_expanduser_undecl": {
    "question": "dotgithub-86 slice 2 CHANGES B1/B2",
@@ -19301,14 +19270,9 @@
     "packages/shared_v2/v2_mod.py": "X = 1\n",
     "vendor/shared/keep.txt": "k\n"
    },
-   "expect": "read",
-   "known_fail_open": {
-    "gap": "S2R",
-    "until": "2026-12-09",
-    "today": [],
-    "record": "lanes/root/reviews/dotgithub-86-1112.md"
-   },
-   "note": "Root's probe case D_expanduser_undecl (/tmp/r4pr86s2/probe/cases.json, R4 of db92bfe, lanes/root/reviews/dotgithub-86-1112.md SLICE 2 CHANGES), converted field for field as KFO_S2R_B4_empty_undecl is. Root's ROW (rule (b) family (below truth in root's db92bfe table, not named in its ROWS): os.path.expanduser) reads [] today; truth is the cwd's landing (root's 13:01 condition (b): every rule-(b) below-truth case is a dated known fail-open)."
+   "expect": "refuse",
+   "expected_rule": "spells a path no read rule places",
+   "note": "Gap S2R CLOSED (root 59820 (a), 2026-12-06): a residual sys.path site that spells a path literal or names a value, and is the file's only kind of site, refuses; the known_fail_open pin (today []) left with it. Root's probe case D_expanduser_undecl (/tmp/r4pr86s2/probe/cases.json, R4 of db92bfe, lanes/root/reviews/dotgithub-86-1112.md SLICE 2 CHANGES), converted field for field as KFO_S2R_B4_empty_undecl is. Root's ROW (rule (b) family (below truth in root's db92bfe table, not named in its ROWS): os.path.expanduser) reads [] today; truth is the cwd's landing (root's 13:01 condition (b): every rule-(b) below-truth case is a dated known fail-open)."
   },
   "RC1T_B5_join2_decl": {
    "question": "dotgithub-86 slice 2 CHANGES B1/B2",
@@ -23094,14 +23058,9 @@
     "packages/shared/plugins/__init__.py": "",
     "packages/shared/plugins/plug_mod.py": "X = 1\n"
    },
-   "expect": "read",
-   "note": "root's round-5 STACK CHANGES (lanes/root/reviews/dotgithub-86-1112.md, STACK CHANGES at 2774a421f815, 14:27 2026-11-12): a dated known fail-open, [] on main, dcf6545 and 2774a421; the form records no entry the scan reads (a bare name the grep and the parse set miss, or a tail form outside the listed ones), and the file has no other sys.path site, so B2 does not refuse it.",
-   "known_fail_open": {
-    "gap": "S5F",
-    "until": "2026-12-09",
-    "today": [],
-    "record": "lanes/root/reviews/dotgithub-86-1112.md"
-   }
+   "expect": "refuse",
+   "note": "root's round-5 STACK CHANGES (lanes/root/reviews/dotgithub-86-1112.md, STACK CHANGES at 2774a421f815, 14:27 2026-11-12): a dated known fail-open, [] on main, dcf6545 and 2774a421; the form records no entry the scan reads (a bare name the grep and the parse set miss, or a tail form outside the listed ones), and the file has no other sys.path site, so B2 does not refuse it. Gap S5F CLOSED (root 59820 (a), 2026-12-06): that residual site spells a path literal or names a value, so it refuses; the known_fail_open pin (today []) left with it.",
+   "expected_rule": "spells a path no read rule places"
   },
   "KFO_S5F_D04d_undeclared_Path_parent_bare": {
    "question": "dotgithub-86 round-5 STACK CHANGES fix",
@@ -23174,14 +23133,9 @@
     "packages/shared/plugins/__init__.py": "",
     "packages/shared/plugins/plug_mod.py": "X = 1\n"
    },
-   "expect": "read",
-   "note": "root's round-5 STACK CHANGES (lanes/root/reviews/dotgithub-86-1112.md, STACK CHANGES at 2774a421f815, 14:27 2026-11-12): a dated known fail-open, [] on main, dcf6545 and 2774a421; the form records no entry the scan reads (a bare name the grep and the parse set miss, or a tail form outside the listed ones), and the file has no other sys.path site, so B2 does not refuse it.",
-   "known_fail_open": {
-    "gap": "S5F",
-    "until": "2026-12-09",
-    "today": [],
-    "record": "lanes/root/reviews/dotgithub-86-1112.md"
-   }
+   "expect": "refuse",
+   "note": "root's round-5 STACK CHANGES (lanes/root/reviews/dotgithub-86-1112.md, STACK CHANGES at 2774a421f815, 14:27 2026-11-12): a dated known fail-open, [] on main, dcf6545 and 2774a421; the form records no entry the scan reads (a bare name the grep and the parse set miss, or a tail form outside the listed ones), and the file has no other sys.path site, so B2 does not refuse it. Gap S5F CLOSED (root 59820 (a), 2026-12-06): that residual site spells a path literal or names a value, so it refuses; the known_fail_open pin (today []) left with it.",
+   "expected_rule": "spells a path no read rule places"
   },
   "KFO_S5F_D04e_undeclared_slice_bare": {
    "question": "dotgithub-86 round-5 STACK CHANGES fix",
@@ -23254,14 +23208,9 @@
     "packages/shared/plugins/__init__.py": "",
     "packages/shared/plugins/plug_mod.py": "X = 1\n"
    },
-   "expect": "read",
-   "note": "root's round-5 STACK CHANGES (lanes/root/reviews/dotgithub-86-1112.md, STACK CHANGES at 2774a421f815, 14:27 2026-11-12): a dated known fail-open, [] on main, dcf6545 and 2774a421; the form records no entry the scan reads (a bare name the grep and the parse set miss, or a tail form outside the listed ones), and the file has no other sys.path site, so B2 does not refuse it.",
-   "known_fail_open": {
-    "gap": "S5F",
-    "until": "2026-12-09",
-    "today": [],
-    "record": "lanes/root/reviews/dotgithub-86-1112.md"
-   }
+   "expect": "refuse",
+   "note": "root's round-5 STACK CHANGES (lanes/root/reviews/dotgithub-86-1112.md, STACK CHANGES at 2774a421f815, 14:27 2026-11-12): a dated known fail-open, [] on main, dcf6545 and 2774a421; the form records no entry the scan reads (a bare name the grep and the parse set miss, or a tail form outside the listed ones), and the file has no other sys.path site, so B2 does not refuse it. Gap S5F CLOSED (root 59820 (a), 2026-12-06): that residual site spells a path literal or names a value, so it refuses; the known_fail_open pin (today []) left with it.",
+   "expected_rule": "spells a path no read rule places"
   },
   "KFO_S5F_D04f_undeclared_replace_bare": {
    "question": "dotgithub-86 round-5 STACK CHANGES fix",
@@ -23334,14 +23283,9 @@
     "packages/shared/plugins/__init__.py": "",
     "packages/shared/plugins/plug_mod.py": "X = 1\n"
    },
-   "expect": "read",
-   "note": "root's round-5 STACK CHANGES (lanes/root/reviews/dotgithub-86-1112.md, STACK CHANGES at 2774a421f815, 14:27 2026-11-12): a dated known fail-open, [] on main, dcf6545 and 2774a421; the form records no entry the scan reads (a bare name the grep and the parse set miss, or a tail form outside the listed ones), and the file has no other sys.path site, so B2 does not refuse it.",
-   "known_fail_open": {
-    "gap": "S5F",
-    "until": "2026-12-09",
-    "today": [],
-    "record": "lanes/root/reviews/dotgithub-86-1112.md"
-   }
+   "expect": "refuse",
+   "note": "root's round-5 STACK CHANGES (lanes/root/reviews/dotgithub-86-1112.md, STACK CHANGES at 2774a421f815, 14:27 2026-11-12): a dated known fail-open, [] on main, dcf6545 and 2774a421; the form records no entry the scan reads (a bare name the grep and the parse set miss, or a tail form outside the listed ones), and the file has no other sys.path site, so B2 does not refuse it. Gap S5F CLOSED (root 59820 (a), 2026-12-06): that residual site spells a path literal or names a value, so it refuses; the known_fail_open pin (today []) left with it.",
+   "expected_rule": "spells a path no read rule places"
   },
   "A01_eval_parents3_reenter_own_name": {
    "question": "dotgithub-86 round-6 CHANGES (root's 111 inputs)",
@@ -24479,14 +24423,9 @@
    },
    "checkout": "vectors",
    "fixture_parent": "K04_workflow_pythonpath_env",
-   "expect": "read",
-   "known_fail_open": {
-    "gap": "R6K04",
-    "until": "2026-12-09",
-    "today": [],
-    "record": "lanes/root/reviews/github-86-r5fix-1112.md"
-   },
-   "note": "root's round-6 CHANGES of dotgithub-86 (lanes/root/reviews/github-86-r5fix-1112.md, CHANGES at ff414447542b, 16:13 2026-11-12), input K04_workflow_pythonpath_env of root's 111 (/tmp/r4pr86r5/cases.json), fixture copied verbatim: files, links, env and cfg as root's harness built them (fx/K04_workflow_pythonpath_env/<checkout>, cfg.json). Below truth on main, the parent and the head (root's K04): a dated known fail-open pinned at the head's reading until 2026-11-28; the R6 slice that reads it removes the pin."
+   "expect": "refuse",
+   "expected_rule": "sets PYTHONPATH, which puts directories on the import path",
+   "note": "Gap R6K04 CLOSED (root 59820 (a), 2026-12-06): a tracked workflow naming PYTHONPATH refuses the scan, excluded or not; the known_fail_open pin (today []) left with it.root's round-6 CHANGES of dotgithub-86 (lanes/root/reviews/github-86-r5fix-1112.md, CHANGES at ff414447542b, 16:13 2026-11-12), input K04_workflow_pythonpath_env of root's 111 (/tmp/r4pr86r5/cases.json), fixture copied verbatim: files, links, env and cfg as root's harness built them (fx/K04_workflow_pythonpath_env/<checkout>, cfg.json). Below truth on main, the parent and the head (root's K04): a dated known fail-open pinned at the head's reading until 2026-11-28; the R6 slice that reads it removes the pin."
   },
   "N00_nested_control_unit_b": {
    "question": "dotgithub-86 round-6 CHANGES (root's 111 inputs)",
@@ -24766,6 +24705,7 @@
    "checkout": "vectors",
    "fixture_parent": "N13c_conftest_literal_unit_rsub",
    "expect": "refuse",
+   "expected_rule": "a package nested beneath it",
    "note": "root's round-6 CHANGES of dotgithub-86 (lanes/root/reviews/github-86-r5fix-1112.md, CHANGES at ff414447542b, 16:13 2026-11-12), input N13c_conftest_literal_unit_rsub of root's 111 (/tmp/r4pr86r5/cases.json), fixture copied verbatim: files, links, env and cfg as root's harness built them (fx/N13c_conftest_literal_unit_rsub/<checkout>, cfg.json). One of the nine of root's ruling (16:13): main refuses, the head reads below truth; a refuse vector, RED on the head by design until the R6 slice that gives it a read rule or the refuse point (R6-2 to R6-4) lands; expected_rule is pinned by that slice."
   },
   "N13e_conftest_evaluated_unit_rsub": {
@@ -24847,14 +24787,9 @@
    },
    "checkout": "vectors",
    "fixture_parent": "N13e_conftest_evaluated_unit_rsub",
-   "expect": "read",
-   "known_fail_open": {
-    "gap": "R6B2",
-    "until": "2026-12-09",
-    "today": [],
-    "record": "lanes/root/reviews/github-86-r5fix-1112.md"
-   },
-   "note": "root's round-6 CHANGES of dotgithub-86 (lanes/root/reviews/github-86-r5fix-1112.md, CHANGES at ff414447542b, 16:13 2026-11-12), input N13e_conftest_evaluated_unit_rsub of root's 111 (/tmp/r4pr86r5/cases.json), fixture copied verbatim: files, links, env and cfg as root's harness built them (fx/N13e_conftest_evaluated_unit_rsub/<checkout>, cfg.json). Below truth on main, the parent and the head (root's B2): a dated known fail-open pinned at the head's reading until 2026-11-28; the R6 slice that reads it removes the pin."
+   "expect": "refuse",
+   "expected_rule": "a package nested beneath it",
+   "note": "Gap R6B2 CLOSED (root 59820 (a), 2026-12-06): a conftest.py with a sys.path entry above a nested package refuses; the known_fail_open pin (today []) left with it.root's round-6 CHANGES of dotgithub-86 (lanes/root/reviews/github-86-r5fix-1112.md, CHANGES at ff414447542b, 16:13 2026-11-12), input N13e_conftest_evaluated_unit_rsub of root's 111 (/tmp/r4pr86r5/cases.json), fixture copied verbatim: files, links, env and cfg as root's harness built them (fx/N13e_conftest_evaluated_unit_rsub/<checkout>, cfg.json). Below truth on main, the parent and the head (root's B2): a dated known fail-open pinned at the head's reading until 2026-11-28; the R6 slice that reads it removes the pin."
   },
   "P01_eval_landing_is_tracked_symlink": {
    "question": "dotgithub-86 round-6 CHANGES (root's 111 inputs)",

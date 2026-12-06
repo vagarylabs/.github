@@ -105,9 +105,8 @@ KNOWN_FAIL_OPEN = {
     "KFO_N3_A6_unowned_free_top_landing_external": "N3",
     # Root's ROWs of dotgithub-86 slice 2 (rule (b) reads only the key; reassign and addsitedir record no entry): an
     # undeclared entry with no literal tail, and every other rule-(b) case below truth (root's 13:01 condition (b)).
-    "KFO_S2R_B1_name_undecl": "S2R", "KFO_S2R_B4_empty_undecl": "S2R", "KFO_S2R_C_extend_name_undecl": "S2R",
-    "KFO_S2R_F_symlink_undecl": "S2R", "KFO_S2R_D_case_undecl": "S2R", "KFO_S2R_D_abs_undecl": "S2R",
-    "KFO_S2R_D_expanduser_undecl": "S2R",
+    # S2R CLOSED (root 59820 (a), cli, 2026-12-06): the seven refuse at "spells a path no read rule places" (a
+    # residual site spelling a literal or naming a value, the file's only kind of site); pins left the json.
     # Root's round-5 STACK CHANGES of dotgithub-86 (2774a421f815, 14:27 2026-11-12): `sys .path` spacing with a bare
     # name (N39), and the bare tail forms outside the listed ones (D04c dirname, D04d Path(..).parent, D04e a slice,
     # D04f str.replace): [] on main, dcf6545 and 2774a421, each the only sys.path site of its file, so B2 leaves it.
@@ -115,8 +114,7 @@ KNOWN_FAIL_OPEN = {
     # with them root's B8 eleven (U_S_*) and five of B7's nine (U_E_N18/N19/N20/N54, U_E_exec_same_file): each now
     # refuses (N39 by rule (b) once the widened listing parses it, the rest at the single refuse point) and is a refuse
     # vector pinned to its rule.
-    "KFO_S5F_D04c_undeclared_dirname_bare": "S5F", "KFO_S5F_D04d_undeclared_Path_parent_bare": "S5F", "KFO_S5F_D04e_undeclared_slice_bare": "S5F",
-    "KFO_S5F_D04f_undeclared_replace_bare": "S5F",
+    # S5F CLOSED (root 59820 (a), cli, 2026-12-06): the four D04c-f refuse at the S2R rule above; pins left the json.
     # Root's round-6 CHANGES of dotgithub-86 (lanes/root/reviews/github-86-r5fix-1112.md, CHANGES at ff414447542b,
     # 16:13 2026-11-12) and its R6 ruling: root's 111 inputs enter the vectors verbatim (R6-1); the 49 below truth on
     # main, the parent and the head are pinned at the head's reading, each under the record's blocker: B5 (:4387
@@ -127,8 +125,8 @@ KNOWN_FAIL_OPEN = {
     # remove each pin as its slice reads or refuses the input.
     "A01_eval_parents3_reenter_own_name": "R6B6", "U_A_dirname4_beside_linked_sibling": "R6B6",
     "U_A_dirname4_reenter_own_name": "R6B6",
-    "K04_workflow_pythonpath_env": "R6K04",
-    "N13e_conftest_evaluated_unit_rsub": "R6B2",
+    # R6K04 and R6B2 CLOSED (root 59820 (a), cli, 2026-12-06): K04 refuses at "sets PYTHONPATH, which puts directories
+    # on the import path" and N13e at "a package nested beneath it"; pins left the json.
     "P04_eval_zip_on_path": "R6B5", "P04b_eval_zip_on_path_parents2": "R6B5", "U_P01_landing_is_tracked_symlink": "R6B5",
     "U_P02_symlink_intermediate": "R6B5", "U_P03_symlink_then_dotdot": "R6B5", "U_P04_zip_on_path": "R6B5",
     # R6-2 round 5 (B) reads U_E_C4, C4b and C4c at their truth (every tracked .py is parsed), and U_E_C4e refuses (its
@@ -167,7 +165,9 @@ DESIGNED_RED = {
     "review": frozenset({
         "C01_case_variant_empty_rest", "C03_linked_sibling_empty_rest", "C04_prefix_name_empty_rest",
         "C05_suffix_name_empty_rest", "C07_deeper_beside_linked_parent", "G03_generated_start_excluded_landing_dropped",
-        "N13b_D13b_unit_rsub", "N13c_conftest_literal_unit_rsub", "P05_generated_start_symlink",
+        # N13c_conftest_literal_unit_rsub left this set with the R6B2 closure (root 59820 (a), cli, 2026-12-06): it
+        # now refuses at "a package nested beneath it", as its expect says.
+        "N13b_D13b_unit_rsub", "P05_generated_start_symlink",
         "RC1F_py_two_subdirs_declared_whole_prefix", "RC1F_refuse_reach_strict_subset_of_prefix",
         "RC1F_unowned_caller_reach_strict_subset_reads_less_today",
         "RC1G_js_in_checkout_fallback_declared_external_refuses", "RC1G_js_in_checkout_fallback_declared_fixture_refuses",
@@ -1058,7 +1058,8 @@ class EdgesTest(unittest.TestCase):
                           "R6V18_pkg_husky_hooks_not_scripts", "R6V24_chdir_then_path_cwd_parent",
                           "R6V25_chdir_then_fstring_dotdot_end",
                           "R6_residual_reexported_alias_mutation_unseen_reads", "R84_B11_nested_fn_param_shadow",
-                          "R84_S08_param_shadow_other_assign",
+                          # R84_S08_param_shadow_other_assign left this list with the S2R closure (root 59820 (a),
+                          # cli, 2026-12-06): its bare-parameter entry now refuses at "spells a path no read rule places".
                           # Root's r4 item 11 (R-c r5) RC1A_residual_generated_cwd_directory left this list in the
                           # round-5 fix (2026-11-12): its tracked start lands at the root and refuses (B3).
                           "T19_partial_split_root",

@@ -2590,8 +2590,9 @@ PY_IMPORT = re.compile(r"^\s*(?:from\s+([A-Za-z_]\w*)\s+import\b|import\s+([A-Za
 #     package: each module the package's Python files import by name that exists there is an edge, so its reads are
 #     credited (rule 2). The entry applies to every Python file of the package (a conftest.py entry serves all tests).
 #   - An entry that cannot be evaluated refuses when its text holds a parent step or names a scan root or a top-level
-#     directory outside every package; any other unresolved entry (an environment variable, `os.getcwd()`) is a
-#     documented residual.
+#     directory outside every package; an unresolved entry that spells a path literal or names a value, when the
+#     file's sys.path sites are all residuals, refuses too (S2R/S5F, 2026-12-06); any other unresolved entry (an
+#     environment variable, `os.getcwd()`) is a documented residual.
 #   - A package Python file that changes sys.path and does not parse refuses.
 #   - pytest's `pythonpath` (pytest.ini, pyproject.toml [tool.pytest.ini_options], tox.ini [pytest], setup.cfg
 #     [tool:pytest]; the nearest config walking up from the package, pytest.ini first in one directory) is an entry
@@ -5763,6 +5764,25 @@ def import_closure(repo, es, roots, owner, by_dir, revision, environment, exclud
             raise ValueError(f"unresolved (the sys.path site `{unjudged[0]}` in {path} resolves by no read rule, so the "
                              "file's other sys.path entries are not read either: a file reads only when every one of "
                              f"its sys.path sites resolves) in {path}")
+        # KFO S2R/S5F (root's ROW of dotgithub-86 slice 2, dated 2026-12-09): a residual that is the file's only kind
+        # of site read [] while it lands wherever the cwd, a home or absolute path, a link, a case variant or a computed
+        # string puts it (`p`, `""`, `extend(L)`, `"link"`, `"Shared"`, `"/abs/shared"`, `dirname("shared/x")`, a slice,
+        # `.replace`). One that spells a path literal or names a value refuses; `os.getcwd()` (no literal, no name)
+        # stays the documented residual.
+        spelled = [key for key in unjudged if QUOTED.search(key) or key.isidentifier()]
+        if spelled:
+            raise ValueError(f"unresolved (the sys.path site `{spelled[0]}` in {path} spells a path no read rule places: "
+                             "no parent step, no tracked directory ending in its literal, so where it lands (the cwd, an "
+                             "absolute or home path, a link, a computed string) cannot be told) in " + path)
+        # KFO R6B2 (root's B2 of github-86-r5fix-1112.md): a conftest.py serves the tests of every package beneath its
+        # directory, but its sys.path entries are credited only to its own package. One with an entry above a nested
+        # package refuses.
+        if entries and posixpath.basename(path) == "conftest.py":
+            below = posixpath.dirname(path).rstrip("/") + "/"
+            nested = sorted(p for p, d in package_dir.items() if p != package and d.startswith(below))
+            if nested:
+                raise ValueError(f"unresolved (the conftest.py {path} changes sys.path for the tests of {nested[0]}, a "
+                                 f"package nested beneath it, whose imports the scan credits only to {package}) in {path}")
         check_python_sites(path, sites)
     # pytest's `pythonpath`: the nearest config walking up from each Python package (pytest's rootdir/inifile rule),
     # each entry relative to that config's directory, applied like a sys.path entry.
@@ -5787,6 +5807,14 @@ def import_closure(repo, es, roots, owner, by_dir, revision, environment, exclud
             if d in ("", "."):
                 break
             d = posixpath.dirname(d)
+    # KFO R6K04 (root's github-86-r5fix-1112.md): a PYTHONPATH a workflow sets (a job or step `env:`, an `export` in a
+    # `run:`) puts directories on every Python import path its steps run, which no read rule reads. A workflow naming
+    # PYTHONPATH refuses, excluded or not: an exclusion keeps a file's reads uncredited, not its env off the import path.
+    for p in sorted(tracked):
+        if (p.startswith(".github/workflows/") and p.endswith((".yml", ".yaml")) and tracked[p] in ("100644", "100755")
+                and "PYTHONPATH" in read_source(repo, p, revision, environment)):
+            raise ValueError(f"unresolved (the workflow {p} sets PYTHONPATH, which puts directories on the import path "
+                             "of every Python step it runs; no read rule reads a workflow's environment) in " + p)
     for package in sorted(outside_entries):
         entries = outside_entries.get(package, [])
         # Every top-level name the package's Python files import; one grep per package, not one parse per file. A

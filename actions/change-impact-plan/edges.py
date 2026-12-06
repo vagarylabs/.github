@@ -3204,6 +3204,13 @@ def python_file_facts(text: str, path: str, test_only=None) -> tuple[list[tuple[
         the kind of binding. A Store-context name (`exec(open(p := f"...").read())`) is the site's own binding, not a
         read; an imported name has no binding here and no text, so it reads nothing (B17) and is not listed."""
         found: list[tuple[str, str]] = []
+        # D1 judges a value HELD in an object that IS the read (`run_path(d["k"])`, `run_path(self.p)`). A held prefix
+        # that the site joins to a literal path (`str(_mod.ROOT / "scripts/gen.py")`, spine's A2 census) is judged by
+        # the literal-landing and declaration rules, as before D1: a string literal holding `/` outside a subscript
+        # key turns held_in off for this argument.
+        spelled_tail = any(isinstance(s, ast.Constant) and isinstance(s.value, str) and "/" in s.value
+                           and not (isinstance(parent.get(s), ast.Subscript) and parent[s].slice is s)
+                           for s in ast.walk(node))
         for sub in ast.walk(node):
             if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Load) and sub.id not in seen:
                 if sub.id in unreadable:
@@ -3218,7 +3225,7 @@ def python_file_facts(text: str, path: str, test_only=None) -> tuple[list[tuple[
             elif isinstance(sub, ast.Attribute) and isinstance(sub.ctx, ast.Load) and isinstance(sub.value, ast.Name) \
                     and (sub.value.id, sub.attr) in assigned_attrs:
                 found.append((f"{sub.value.id}.{sub.attr}", "an attribute assignment"))
-            elif isinstance(sub, (ast.Subscript, ast.Attribute)) and isinstance(sub.ctx, ast.Load):
+            elif isinstance(sub, (ast.Subscript, ast.Attribute)) and isinstance(sub.ctx, ast.Load) and not spelled_tail:
                 held = held_in(sub)
                 if held is not None:
                     found.append(held)

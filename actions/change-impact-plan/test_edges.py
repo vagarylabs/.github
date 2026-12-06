@@ -93,14 +93,13 @@ REVIEW_CONTROLS = (
 # vector names another gap all fail), and judge() honours a pin only for a label here, so a four-key block on a failing
 # read is not a way to pass. A commit that closes a gap removes its entries here and its pins in the json together.
 KNOWN_FAIL_OPEN = {
-    "KFO_D1_K3a_subscript_store": "D1", "KFO_D1_K3b_append_mutator": "D1", "KFO_D1_K3c_class_attr_via_self": "D1",
-    "KFO_D1_K3d_setattr": "D1", "KFO_D1_K3e_nested_attr": "D1", "KFO_D1_K3f_environ_store": "D1",
-    "KFO_D1_K3l_dict_update": "D1",
-    "KFO_D2_K2q_from_import_out_of_pkg": "D2", "KFO_D2_K2q_from_import_out_of_pkg_m": "D2",
-    "KFO_D2_K2r_star_out_of_pkg": "D2",
+    # D1 and D2 CLOSED (root 59820 (a), cli, 2026-12-06): the seven D1 vectors refuse at held_in (a value held in an
+    # object the file writes in place, or in a parameter or unassigned object) and the three D2 vectors at an unreadable
+    # name (an import as well as an assignment; a later star import). Their pins left the json in the same commit.
     "KFO_D3_K1a_chain_two_links": "D3", "KFO_D3_K1f_toplevel_link_to_shared": "D3",
     "KFO_D3_K1g_toplevel_link_unowned": "D3",
-    "KFO_D4_K1jL_single_link_literal_twin": "D4",
+    # D4 CLOSED (root 59820 (a), cli, 2026-12-06): reach_from credits a link target's package too, so K1jL reads a and
+    # shared. Its pin left the json in the same commit.
     # C01-C04 CLOSED (root 59820 (a), cli, 2026-12-06): C01 and C02 read shared (literals_of, JS_LEADING); C03 and C04
     # refuse at "names a package directory only in part" (unowned_landing). Their pins left the json in the same commit.
     "KFO_N3_A6_unowned_free_top_landing_external": "N3",

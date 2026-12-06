@@ -3014,6 +3014,26 @@ def python_file_facts(text: str, path: str, test_only=None) -> tuple[list[tuple[
                         unread_names(e, "a nested unpacking")  # `(p, q), r = ...` (K3's B09)
                     elif isinstance(e, ast.Attribute) and isinstance(e.value, ast.Name):
                         assigned_attrs.add((e.value.id, e.attr))
+    # D2 (root's dated known fail-open of #84, dotgithub-84-1112.md:29): an import binds a name as an assignment does,
+    # from a file the scan does not evaluate. A name the file both assigns and imports (`LIB = join(...); from conf
+    # import LIB`) is UNREADABLE, so an entry or loader site reading it refuses; so is a name assigned BEFORE a star
+    # import (`from conf import *` may rebind it). An imported name with no assignment still reads nothing (B17).
+    imported: set[str] = set()  # every name an `import` binds (D1 reads a module's attribute by it too)
+    stars: list[int] = []  # the line of each `from ... import *`
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported.update(alias.asname or alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name == "*":
+                    stars.append(node.lineno)
+                else:
+                    imported.add(alias.asname or alias.name)
+    for name in sorted(set(assigned) | set(augmented)):
+        if name in imported:
+            unread(name, "an import as well as an assignment (the scan does not read which one binds it)")
+        elif any(star > min(v.lineno for v in assigned.get(name, []) + augmented.get(name, [])) for star in stars):
+            unread(name, "an assignment a later star import (`from ... import *`) may rebind")
     here = posixpath.dirname(path)
     FILE, UNKNOWN = ("file",), None
 
@@ -3182,7 +3202,86 @@ def python_file_facts(text: str, path: str, test_only=None) -> tuple[list[tuple[
             elif isinstance(sub, ast.Attribute) and isinstance(sub.ctx, ast.Load) and isinstance(sub.value, ast.Name) \
                     and (sub.value.id, sub.attr) in assigned_attrs:
                 found.append((f"{sub.value.id}.{sub.attr}", "an attribute assignment"))
+            elif isinstance(sub, (ast.Subscript, ast.Attribute)) and isinstance(sub.ctx, ast.Load):
+                held = held_in(sub)
+                if held is not None:
+                    found.append(held)
         return found
+
+    def chain(node) -> tuple[str, ast.Name] | None:
+        """`self.cfg`, `os.environ`, `d` and `d[]` (an item of d): the dotted text of an object reached from a Name by
+        attributes and items, with that root Name, else None (a call's return, a literal)."""
+        if isinstance(node, ast.Name):
+            return node.id, node
+        if isinstance(node, (ast.Attribute, ast.Subscript)):
+            inner = chain(node.value)
+            if inner is not None:
+                return inner[0] + (f".{node.attr}" if isinstance(node, ast.Attribute) else "[]"), inner[1]
+        return None
+
+    writes: dict = {}
+
+    def written() -> tuple[set[str], set[str]]:
+        """D1: (the local names whose object the file writes in place or hands on, the imported chains it stores into),
+        computed once. A local name's every Load must be an item or attribute read, or a call of a READ_ONLY method on
+        it; anything else (`d[k] = v`, `del d[k]`, `ps.append(v)`, `d.update(k=v)`, `cfg.p = v`, `fill(d)`, `e = d`, a
+        loop over it) is a write, a CLOSED grammar. An imported chain (`os.environ`) is written by an item or attribute
+        store into it or a MUTATORS call on it, since its value comes from outside the file anyway."""
+        if not writes:
+            local: set[str] = set()
+            chains: set[str] = set()
+            for sub in ast.walk(tree):
+                if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Store) and isinstance(parent.get(sub), ast.AugAssign):
+                    local.add(sub.id)  # `d += [v]`, `d |= {k: v}`
+                if isinstance(sub, (ast.Subscript, ast.Attribute)) and isinstance(sub.ctx, (ast.Store, ast.Del)):
+                    reached = chain(sub.value)
+                    if reached is not None:
+                        if reached[1].id in imported:
+                            chains.add(reached[0])
+                        else:
+                            local.add(reached[1].id)
+                if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Attribute) and sub.func.attr in MUTATORS:
+                    reached = chain(sub.func.value)
+                    if reached is not None and reached[1].id in imported and reached[1] is not sub.func.value:
+                        chains.add(reached[0])
+                if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Load) and sub.id not in imported:
+                    top = sub
+                    while isinstance(parent.get(top), (ast.Attribute, ast.Subscript)) and parent[top].value is top:
+                        top = parent[top]
+                    callee = isinstance(parent.get(top), ast.Call) and parent[top].func is top
+                    if top is sub or callee and not (isinstance(top, ast.Attribute) and top.attr in READ_ONLY):
+                        local.add(sub.id)
+            writes["local"], writes["chains"] = local, chains
+        return writes["local"], writes["chains"]
+
+    def held_in(sub) -> tuple[str, str] | None:
+        """D1 (root's dated known fail-open of #84, dotgithub-84-1112.md:28, reviewer B2: K3's list was open): a loader
+        argument or entry reading a value HELD in an object (`d["k"]`, `ps[0]`, `self.p`, `self.cfg.p`, `os.environ[
+        "P"]`) reads only the object's binding text, so a value stored into it elsewhere (`d["k"] = ...`, `.append`,
+        `.update`, `setattr`, a class body, `os.environ["P"] = ...`) was read as []. The read REFUSES when the object is a
+        parameter or has no assignment the scan reads, or when the file writes it in place (written()). `.parent`,
+        `.parents[n]` and a method's name are not held values (ev reads the first two; the receiver is read on its own)."""
+        if isinstance(sub, ast.Attribute) and sub.attr == "parent" or isinstance(sub, ast.Subscript) and \
+                isinstance(sub.value, ast.Attribute) and sub.value.attr == "parents":
+            return None
+        if isinstance(sub, ast.Attribute) and isinstance(parent.get(sub), ast.Call) and parent[sub].func is sub:
+            return None
+        reached = chain(sub.value)
+        if reached is None:
+            return None
+        text, root = reached
+        if root.id in unreadable or id(root) in defaulted or root.id == "__file__":
+            return None  # the Name's own rule names it
+        local, chains = written()
+        if root.id in imported:
+            if any(text == w or text.startswith((w + ".", w + "[")) for w in chains):
+                return text, "an import, and the file stores into that object in place (an item or attribute store, a mutating call)"
+            return None
+        if root.id not in assigned or id(root) in shadowed:
+            return text, "a parameter or no assignment, so a value held in that object (an attribute, an item)"
+        if root.id in local:
+            return text, "an assignment, and the file writes that object in place (an item or attribute store, a mutating call, another reference)"
+        return None
 
     def entry(node):
         # Root's R1 of #84's fourth delta R4 (2026-11-12): `node.id in unreadable` makes a name UNKNOWN wherever the file
@@ -3264,6 +3363,8 @@ def python_file_facts(text: str, path: str, test_only=None) -> tuple[list[tuple[
             parent[child] = outer
     MUTATORS = {"append", "extend", "insert", "add", "update", "remove", "pop", "clear", "discard", "setdefault", "sort",
                 "reverse", "__setitem__", "__iadd__"}
+    # D1: the methods a local object's reader may call on it without writing it (a closed list; any other call writes).
+    READ_ONLY = {"get", "copy", "keys", "values", "items", "index", "count", "__getitem__", "__contains__", "__len__"}
 
     def binds(node, name: str) -> bool:
         """`node` binds `name` anywhere (an assignment of any form, a loop, `with ... as`, a walrus, `del`, `global`)."""
@@ -3290,7 +3391,10 @@ def python_file_facts(text: str, path: str, test_only=None) -> tuple[list[tuple[
         return values
 
     def unmutated_module_literal(name: str):
-        """The module-level literal `name` is bound to exactly once and never mutated or rebound, else None."""
+        """The module-level literal `name` is bound to exactly once and never mutated or rebound, else None. An import
+        binding of it, or a later star import, is a rebinding (D2: `unreadable` names both)."""
+        if name in unreadable:
+            return None
         stores = [sub for sub in ast.walk(tree) if isinstance(sub, ast.Name) and sub.id == name and isinstance(sub.ctx, (ast.Store, ast.Del))]
         if len(stores) != 1 or any(isinstance(sub, (ast.Global, ast.Nonlocal)) and name in sub.names for sub in ast.walk(tree)):
             return None
@@ -5253,6 +5357,13 @@ def import_closure(repo, es, roots, owner, by_dir, revision, environment, exclud
     # path (python_file_facts), before the closure walks the edges.
     def reach_from(path: str, target: str) -> None:
         credit_load(path, owner(path), target)  # the same credit as a JS loader's (fix 1 and fix 2)
+        # D4 (root's dated known fail-open of #84, dotgithub-84-1112.md:31): an evaluated path through a symlink credits
+        # the package holding the link AND the package its target is in, as the text route does (K1 of the third delta
+        # R4): `../a/link/m.py` with link -> ../../packages/shared reads a and shared. A target in the caller's own
+        # package, on a package-free top or outside the repository adds nothing.
+        real = resolve_links(target)
+        if real != target and owner(real) not in (None, owner(path)):
+            credit_package(path, owner(path), owner(real))
 
     # The JS strip (parent_verdict) for an unevaluable Python literal: what may stand before its top-level name, in
     # any number and order. "./", "/" (`str(x) + "/packages/shared"`), a substitution (`f"{source}/packages/shared"`,

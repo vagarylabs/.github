@@ -653,13 +653,7 @@
    "files": {
     "packages/shared/m.mjs": "export const X = 1;\n"
    },
-   "note": "Root's probe C01_js_name_indirection (r4pr84d/adv_d.json), converted field for field.",
-   "known_fail_open": {
-    "gap": "C01",
-    "until": "2026-12-09",
-    "today": [],
-    "record": "lanes/root/reviews/dotgithub-84-1112.md"
-   }
+   "note": "Root's probe C01_js_name_indirection (r4pr84d/adv_d.json), converted field for field. Gap C01 CLOSED (root 59820 (a), 2026-12-06): check_computed reads the argument's literals through the plain bindings of each name it reads (literals_of), so the landing credit reads shared; the known_fail_open pin (today []) left with it."
   },
   "KFO_C02_js_two_leading_subst": {
    "question": "#84 dated known fail-open C02",
@@ -698,17 +692,11 @@
    "files": {
     "packages/shared/m.mjs": "export const X = 1;\n"
    },
-   "note": "Root's probe C02_js_two_leading_subst (r4pr84d/adv_d.json), converted field for field.",
-   "known_fail_open": {
-    "gap": "C02",
-    "until": "2026-12-09",
-    "today": [],
-    "record": "lanes/root/reviews/dotgithub-84-1112.md"
-   }
+   "note": "Root's probe C02_js_two_leading_subst (r4pr84d/adv_d.json), converted field for field. Gap C02 CLOSED (root 59820 (a), 2026-12-06): the leading part stripped before the landing credit is a RUN of substitutions ending in `/` (JS_LEADING), so `${a}${b}/packages/...` reads shared; the known_fail_open pin (today []) left with it."
   },
   "KFO_C03_js_pkg_holding_top_subst": {
    "question": "#84 dated known fail-open C03",
-   "expect": "read",
+   "expect": "refuse",
    "ext": "mjs",
    "file": "services/r/x.mjs",
    "src": "export const f = (source, name) => import(`${source}/packages/${name}/m.mjs`);\n",
@@ -743,17 +731,12 @@
    "files": {
     "packages/shared/m.mjs": "export const X = 1;\n"
    },
-   "note": "Root's probe C03_js_pkg_holding_top_subst (r4pr84d/adv_d.json), converted field for field.",
-   "known_fail_open": {
-    "gap": "C03",
-    "until": "2026-12-09",
-    "today": [],
-    "record": "lanes/root/reviews/dotgithub-84-1112.md"
-   }
+   "note": "Root's probe C03_js_pkg_holding_top_subst (r4pr84d/adv_d.json), converted field for field. Gap C03 CLOSED (root 59820 (a), 2026-12-06): a literal whose text up to its first substitution starts another package's directory yet lands in no package refuses (unowned_landing, the JS twin of the Python declarable gate); the known_fail_open pin (today []) left with it.",
+   "expected_rule": "names a package directory only in part"
   },
   "KFO_C04_js_prefix_of_pkg_name": {
    "question": "#84 dated known fail-open C04",
-   "expect": "read",
+   "expect": "refuse",
    "ext": "mjs",
    "file": "services/r/x.mjs",
    "src": "export const f = (source, rest) => import(`${source}/packages/shar${rest}`);\n",
@@ -788,13 +771,8 @@
    "files": {
     "packages/shared/m.mjs": "export const X = 1;\n"
    },
-   "note": "Root's probe C04_js_prefix_of_pkg_name (r4pr84d/adv_d.json), converted field for field.",
-   "known_fail_open": {
-    "gap": "C04",
-    "until": "2026-12-09",
-    "today": [],
-    "record": "lanes/root/reviews/dotgithub-84-1112.md"
-   }
+   "note": "Root's probe C04_js_prefix_of_pkg_name (r4pr84d/adv_d.json), converted field for field. Gap C04 CLOSED (root 59820 (a), 2026-12-06): `${source}/packages/shar${rest}` names the start of a package directory and lands in none, so it refuses (unowned_landing); the known_fail_open pin (today []) left with it.",
+   "expected_rule": "names a package directory only in part"
   },
   "KFO_N3_A6_unowned_free_top_landing_external": {
    "question": "#84 dated known fail-open N3",

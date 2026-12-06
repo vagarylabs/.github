@@ -1859,6 +1859,9 @@ IMPORTING_UNPARSED_EXT = frozenset({"mdx", "astro", "vue", "svelte"})
 # ESM import of a TypeScript file that way (`import "../../scripts/x.js"` loads scripts/x.ts).
 TS_SOURCES = {".js": (".ts", ".tsx", ".d.ts"), ".jsx": (".tsx",), ".mjs": (".mts", ".d.mts"), ".cjs": (".cts", ".d.cts")}
 COMPUTED_REACH = frozenset({"package", "external", "fixture"})
+# The leading part of a JS computed specifier that names no directory: `./`, `/`, and a run of substitutions ending in
+# `/`. A run, not one: `${a}${b}/packages/shared/m.mjs` lands in shared as `${a}/packages/...` does (root's C02 of #84).
+JS_LEADING = re.compile(r"^(?:\./|/|(?:\$\{[^}]*\})+/)+")
 # Every line a loader call can start on (loader_call_opens decides). A name bound to createRequire(...) lives in a file
 # that names createRequire, so that word finds its file.
 IMPORT_CALL_GREP = (r"(^|[^A-Za-z0-9_$.])(import|require)[[:space:]]*\(|(require|import\.meta)\.resolve[[:space:]]*\("
@@ -4967,7 +4970,7 @@ def import_closure(repo, es, roots, owner, by_dir, revision, environment, exclud
         # A caller OUTSIDE every package has no package to leave (38bb7f5's Python rule, here for JS; spine's
         # FALSE-POSITIVES item 4, e2e/adr179/journeys.mjs:389): for it a literal naming another top-level directory is a
         # load to declare, with its reach, not an escape. A parent step still escapes, for every caller.
-        if own is not None and any(t[0] == "str" and re.sub(r"^(?:\./|/|\$\{[^}]*\}/)+", "", t[3][0]).split("/")[0]
+        if own is not None and any(t[0] == "str" and JS_LEADING.sub("", t[3][0]).split("/")[0]
                                    in outside_tops for t in tokens):
             return "escape", None
         return "none", None
@@ -5041,6 +5044,66 @@ def import_closure(repo, es, roots, owner, by_dir, revision, environment, exclud
         def reaches(target: str) -> None:
             credit_load(path, caller, target)
 
+        code, bindings = src.code, {}
+        for k in range(len(code) - 2):
+            # `N = ...` and `N += ...` (`+` and `=` are two op tokens), never a property (`o.N = ...`): the plain
+            # bindings of a name, each its right-hand side up to `;`, a comma, the enclosing close or a statement break.
+            t, nxt = code[k], code[k + 1]
+            if t[0] != "word" or (k and code[k - 1][0] == "op" and code[k - 1][3] in (".", "?.")):
+                continue
+            if nxt[0] == "op" and nxt[3] == "=":
+                start = k + 2
+            elif nxt[0] == "op" and nxt[3] == "+" and code[k + 2][0] == "op" and code[k + 2][3] == "=" \
+                    and code[k + 2][1] == nxt[2]:
+                start = k + 3
+            else:
+                continue
+            rhs, depth = [], 0
+            for m in range(start, len(code)):
+                tok = code[m]
+                if depth == 0 and (tok[0] == "comma" or (tok[0] == "op" and tok[3] == ";")):
+                    break
+                if depth == 0 and m > start and src.line_of(tok[1]) != src.line_of(code[m - 1][1]) and \
+                        code[m - 1][0] not in ("op", "open", "comma", "colon") and tok[0] not in ("op", "close"):
+                    break  # a line break that ends the statement (no operator carries it on)
+                if tok[0] == "open":
+                    depth += 1
+                elif tok[0] == "close":
+                    if depth == 0:
+                        break
+                    depth -= 1
+                rhs.append(tok)
+            bindings.setdefault(t[3], []).append(rhs)
+
+        def literals_of(tokens: list) -> list[str]:
+            """Every string of the argument AND of every plain binding of each bare name it reads, recursively (root's
+            C01 of #84: `const p = `${source}/packages/shared/m.mjs`; import(p)` lands in shared, as rule 6's text_of
+            reads a Python argument through its names, root's B2 of #84's second delta R4)."""
+            out, seen, todo = [], set(), [list(tokens)]
+            while todo:
+                toks = todo.pop()
+                for j, t in enumerate(toks):
+                    if t[0] == "str":
+                        out.append(t[3][0])
+                    elif t[0] == "word" and t[3] not in seen and t[3] in bindings and not (
+                            j and toks[j - 1][0] == "op" and toks[j - 1][3] in (".", "?.")):
+                        seen.add(t[3])
+                        todo.extend(bindings[t[3]])
+            return out
+
+        own_dir = package_dir.get(caller)
+
+        def unowned_landing(text: str) -> bool:
+            """Rule 6's JS twin (root's C03/C04 of #84, the Python `declarable` gate): a literal, its leading part
+            stripped, that names a top-level directory and whose text up to its first substitution is the start of
+            ANOTHER package's directory, yet lands in no package (`${source}/packages/${name}/m.mjs`,
+            `${source}/packages/shar${rest}`): the substitution picks the package, so no credit can name it."""
+            body = JS_LEADING.sub("", text)
+            lead = body.split("${")[0]
+            if lead.split("/")[0] not in named_tops or owner(posixpath.normpath(body)) is not None:
+                return False
+            return any(d != own_dir and d.startswith(lead) for d in package_dir.values())
+
         for expr, tokens, at in computed_import_sites(src):
             verdict, target = parent_verdict(path, src, tokens, at)
             if verdict == "literal":
@@ -5059,13 +5122,18 @@ def import_closure(repo, es, roots, owner, by_dir, revision, environment, exclud
             if verdict == "inside" and entry["reach"] != "package":
                 raise ValueError(f"unresolved (a computed import whose parent step stays in its package, `{expr}`, must be "
                                  f"declared reach \"package\") in {path}")
+            texts = literals_of(tokens)
+            if caller is not None and any(unowned_landing(x) for x in texts):
+                raise ValueError(f"unresolved (a computed import whose literal names a package directory only in part, "
+                                 f"`{expr}`, lands in no package it can credit) in {path}; write the package's path out, "
+                                 "which the scan maps")
             used.add((path, expr))
             # Root's C1 of #84's second delta R4 (2026-11-12), the JS twin of rule 8's landing credit: the package a
             # literal of the expression lands in (import(`${source}/packages/shared/m.mjs`), the leading `./`, `/` and
             # substitutions stripped as parent_verdict strips them) is credited whatever the reach says; declared
-            # "external" it read nothing. The reach list adds, never replaces.
-            for found in sorted({owner(posixpath.normpath(re.sub(r"^(?:\./|/|\$\{[^}]*\}/)+", "", t[3][0])))
-                                 for t in tokens if t[0] == "str"} - {None, caller}):
+            # "external" it read nothing. The reach list adds, never replaces. The literals are read through the names
+            # the argument reads (literals_of, C01).
+            for found in sorted({owner(posixpath.normpath(JS_LEADING.sub("", x))) for x in texts} - {None, caller}):
                 credit_package(path, caller, found)
             if isinstance(entry["reach"], list):
                 for target in entry["reach"]:

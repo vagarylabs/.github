@@ -101,8 +101,8 @@ KNOWN_FAIL_OPEN = {
     "KFO_D3_K1a_chain_two_links": "D3", "KFO_D3_K1f_toplevel_link_to_shared": "D3",
     "KFO_D3_K1g_toplevel_link_unowned": "D3",
     "KFO_D4_K1jL_single_link_literal_twin": "D4",
-    "KFO_C01_js_name_indirection": "C01", "KFO_C02_js_two_leading_subst": "C02", "KFO_C03_js_pkg_holding_top_subst": "C03",
-    "KFO_C04_js_prefix_of_pkg_name": "C04",
+    # C01-C04 CLOSED (root 59820 (a), cli, 2026-12-06): C01 and C02 read shared (literals_of, JS_LEADING); C03 and C04
+    # refuse at "names a package directory only in part" (unowned_landing). Their pins left the json in the same commit.
     "KFO_N3_A6_unowned_free_top_landing_external": "N3",
     # Root's ROWs of dotgithub-86 slice 2 (rule (b) reads only the key; reassign and addsitedir record no entry): an
     # undeclared entry with no literal tail, and every other rule-(b) case below truth (root's 13:01 condition (b)).
@@ -143,7 +143,10 @@ KNOWN_FAIL_OPEN = {
 # re-reads origin/main: while the head's edges.py differs from main's, main's blob must still BE this one, so a PR under
 # which main's reader moved is an admission change that re-derives the gate and re-pins here; once the head and main
 # are the same reader (main itself), the pin must name a former main edges.py, so it cannot point at nothing.
-MAIN_EDGES_BLOB = "5449e5f68aa251ef8a66db44316cad70af8e21e4"
+# Re-derived by root on 2026-12-06 (board root, 15:10, on cli 60376) for the known fail-open closure (root 59820 (a)):
+# main's reader is d639454b08e4, so the pin moves from 5449e5f68aa2 to it, root's nine DESIGNED_RED 'gate' cases (red
+# only because 5449e5f6 refused them) leave that set, and GATE_CONTROL becomes one closed pin (see GATE_CONTROL).
+MAIN_EDGES_BLOB = "d639454b08e42696f67664f6f27726512a72ea87"
 MAIN_EDGES_PATH = "actions/change-impact-plan/edges.py"
 # Root's B1 and S5 of dotgithub-86 (ruling 09:03, 2026-11-12): ONE date. Every pin's `until` must EQUAL it, so no pin
 # carries its own later date; the expiry is judged against the real UTC date (test_review_vector_closed_lists_hold).
@@ -183,12 +186,11 @@ DESIGNED_RED = {
         "RC6G_py_fixture_route_declared_reach_own_unit_refuses", "RC6H_refuse_reach_names_the_namer_itself",
         "RC6I_refuse_reach_names_only_the_callers_own_unit",
     }),
-    # test_r6_no_regression_against_main_reader: exactly root's nine (main REFUSE, head reads [] below truth).
-    "gate": frozenset({
-        "C01_case_variant_empty_rest", "C03_linked_sibling_empty_rest", "C04_prefix_name_empty_rest",
-        "C05_suffix_name_empty_rest", "C07_deeper_beside_linked_parent", "G03_generated_start_excluded_landing_dropped",
-        "N13b_D13b_unit_rsub", "N13c_conftest_literal_unit_rsub", "P05_generated_start_symlink",
-    }),
+    # test_r6_no_regression_against_main_reader: EMPTY since root's re-derivation of 2026-12-06 (15:10, on cli 60376).
+    # Root's nine (C01, C03, C04, C05, C07, G03, N13b, N13c, P05) were red here only because main's former reader
+    # 5449e5f6 REFUSED them; main's reader d639454b08e4 reads [] as the head does, so the gate no longer reds them. They
+    # stay in 'review' above, red against their truth.
+    "gate": frozenset(),
 }
 
 # Root's S1 of dotgithub-86 (2026-11-12): the `"r5": true` opt-in is closed. Exactly R5_VECTOR_COUNT vectors carry it
@@ -1152,7 +1154,10 @@ class EdgesTest(unittest.TestCase):
 
     # Root's round-6 inputs where main refuses and the head reads its truth: the control proving the two readers the gate
     # compares differ, so the gate cannot pass by loading the head twice.
-    GATE_CONTROL = "G01_literal_unowned_dir_under_root"
+    # Root's re-derivation of 2026-12-06 (15:10, on cli 60376): ONE closed known fail-open pin, which main's reader reads
+    # BELOW its truth and the head refuses or reads at truth, so the floor still proves the gate compares two different
+    # readers. G01_literal_unowned_dir_under_root was the control until main's reader moved to d639454b08e4, which reads it.
+    GATE_CONTROL = "KFO_C01_js_name_indirection"
 
     # The review vectors the --revision path is driven on (test_review_vectors_hold_at_a_revision): the round-2 cases
     # whose lines span or shift, positive controls that must READ, and #84's B1 brace-named tops. The no-regression gate
@@ -1222,8 +1227,9 @@ class EdgesTest(unittest.TestCase):
         REVISION_LABELS through an immutable commit (the --revision path action.yml runs). Floors inside the gate: main's
         source differs from the head's; at least one main-refuse, one main-read and one both-read case was compared, and
         the all-units leg compared units beyond the judged one; every ablation and every REVISION_LABELS case was
-        compared; GATE_CONTROL refuses on main and reads at truth on the head. The all-units verdict changes (labels red
-        by that leg alone) are printed with the counts for the push line."""
+        compared; GATE_CONTROL, a closed known fail-open (no pin left), reads BELOW its truth on main and refuses or reads
+        at truth on the head (root's re-derivation of 2026-12-06; both verdicts are printed). The all-units verdict
+        changes (labels red by that leg alone) are printed with the counts for the push line."""
         main = self.main_reader()
         repo = self.vector_repo("gate/vectors")  # named as the shared fixture is: eight S4 cases assert `checkout`
         compared = {"main refuses": 0, "main reads": 0, "main produced no such unit": 0, "both read": 0, "other units": 0,
@@ -1240,7 +1246,11 @@ class EdgesTest(unittest.TestCase):
                 if label == self.GATE_CONTROL:
                     head_got = head_full if head_full == "REFUSE" else head_full.get(self.unit_key(case))
                     main_got = main_full if main_full == "REFUSE" else main_full.get(self.unit_key(case))
-                    control = (main_got, head_got != "REFUSE" and head_got is not None and truth <= set(head_got))
+                    main_below = main_got not in ("REFUSE", None) and not truth <= set(main_got)
+                    head_ok = head_got == "REFUSE" or (head_got is not None and truth <= set(head_got))
+                    control = (main_below, head_ok)
+                    print(f"\nno-regression gate control {label}: truth {sorted(truth)}; main reads {main_got}; "
+                          f"head reads {head_got}", file=sys.stderr)
                 if self.gate_compare(label, case, truth, main_full, head_full, compared, red):
                     all_units_only.append(label)
         ablations = self.vector_repo("gate-ablations/vectors")
@@ -1276,8 +1286,12 @@ class EdgesTest(unittest.TestCase):
         self.assertEqual(compared["ablations"], sum(1 for c in self.REVIEW_VECTORS.values() if "ablation" in c))
         self.assertGreater(compared["ablations"], 0, "floor: no ablation was compared")
         self.assertEqual(compared["at a revision"], len(self.REVISION_LABELS))
-        self.assertEqual(control, ("REFUSE", True),
-                         f"floor: {self.GATE_CONTROL} must refuse on main and read its truth on the head, got {control}")
+        self.assertNotIn(self.GATE_CONTROL, KNOWN_FAIL_OPEN, "floor: the gate control is a CLOSED known fail-open")
+        self.assertNotIn("known_fail_open", self.REVIEW_VECTORS[self.GATE_CONTROL],
+                         "floor: the gate control carries no known_fail_open pin")
+        self.assertEqual(control, (True, True),
+                         f"floor: {self.GATE_CONTROL} must read below its truth on main and refuse or read its truth on "
+                         f"the head, got (main below truth, head refuses or at truth) = {control}")
 
     def test_review_vector_closed_lists_hold(self):
         """The data-only closed lists the review vectors rest on, apart from any reading: REVIEW_CONTROLS and

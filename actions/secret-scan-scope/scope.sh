@@ -71,7 +71,8 @@ synth() {
 
 # A remerge-delta commit for every two-parent merge that `git rev-list <args>` selects.
 merge_legs() {
-  local list m p1 p2 extra res rc tree ct auto delta updates="" n=0 oct=0
+  local list m p1 p2 extra res rc tree ct auto delta updates="" n=0 oct=0 lazy=0
+  [ "${SCOPE_LEG_PREFETCH:-1}" = 0 ] || prefetch_legs "$@"
   list=$(git rev-list --min-parents=2 --parents "$@")
   while read -r m p1 p2 extra; do
     [ -n "$m" ] || continue
@@ -81,7 +82,14 @@ merge_legs() {
       continue
     fi
     rc=0
-    res=$(git merge-tree --write-tree --no-messages --allow-unrelated-histories "$p1" "$p2") || rc=$?
+    # Lazy fetching off: prefetch_legs fetched every blob a remerge can read. A blob it missed fails THIS remerge
+    # (rc 128), which then runs again with lazy fetching, so the automatic merge, and the scanned lines, never change.
+    res=$(GIT_NO_LAZY_FETCH=1 git merge-tree --write-tree --no-messages --allow-unrelated-histories "$p1" "$p2" 2> /dev/null) || rc=$?
+    if [ "$rc" -gt 1 ]; then
+      lazy=$((lazy + 1))
+      rc=0
+      res=$(git merge-tree --write-tree --no-messages --allow-unrelated-histories "$p1" "$p2") || rc=$?
+    fi
     tree=${res%%$'\n'*}
     { [ "$rc" -le 1 ] && is_sha "$tree"; } ||
       die "git merge-tree --write-tree failed (rc=$rc) for merge $m: remerging needs git >= 2.38 ($(git version)) and both parents' history"
@@ -92,8 +100,33 @@ merge_legs() {
     n=$((n + 1))
   done <<< "$list"
   [ -z "$updates" ] || printf '%s' "$updates" | git update-ref --stdin
-  say "remerged $n merge(s)$([ "$oct" -eq 0 ] || echo "; $oct octopus merge(s) without a leg")"
+  say "remerged $n merge(s), $lazy with lazy fetching$([ "$oct" -eq 0 ] || echo "; $oct octopus merge(s) without a leg")"
   legs_note="$n merge(s) remerged$([ "$oct" -eq 0 ] || echo ", $oct octopus without a leg")"
+}
+
+# Fetch, in ONE round trip, every blob a remerge can read that the clone lacks. git merge-tree reads blobs only at paths
+# that differ between a merge base and a parent (the content merges, and rename detection over the added and deleted
+# paths), so the list is each merge's merge base(s) diffed against both parents, plus the first base against any other.
+# A blob:none clone holds every tree, so listing needs no blob. Without it, merge-ort fetches lazily, one round trip per
+# merge with a path changed on both sides: one more for each main merge into a long-lived branch (vagaris #1388 at
+# 09b0e880c842: 47 of 84 merges; the 84 remerges themselves are 3.6 s of CPU with every blob local).
+# SCOPE_LEG_PREFETCH=0 turns it off: the tests' control for the lazy fallback and its count.
+prefetch_legs() {
+  local m p1 p2 extra bases b0 b want
+  want=$(git rev-list --min-parents=2 --parents "$@" | while read -r m p1 p2 extra; do
+    { [ -n "$m" ] && [ -z "$extra" ]; } || continue
+    bases=$(git merge-base --all "$p1" "$p2") || continue # none: the remerge itself decides (unrelated histories)
+    b0=${bases%%$'\n'*}
+    for b in $bases; do
+      git diff-tree -r --no-renames --no-abbrev "$b" "$p1"
+      git diff-tree -r --no-renames --no-abbrev "$b" "$p2"
+      [ "$b" = "$b0" ] || git diff-tree -r --no-renames --no-abbrev "$b0" "$b"
+    done
+  done | awk '/^:/ { if ($1 != ":160000" && $3 !~ /^0+$/) print $3; if ($2 != "160000" && $4 !~ /^0+$/) print $4 }' |
+    sort -u | GIT_NO_LAZY_FETCH=1 git cat-file --batch-check='%(objectname) %(objecttype)' |
+    awk '$2 == "missing" { print $1 }') || die "listing the blobs the remerges read failed"
+  say "prefetched $(printf '%s' "$want" | grep -c . || true) blob(s) for the remerges"
+  [ -z "$want" ] || printf '%s\n' "$want" | fetch_ids
 }
 
 # Fetch, in one round trip, every blob the scanned diffs read; else git fetches them commit by commit during the scan.

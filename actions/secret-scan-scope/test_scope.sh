@@ -189,6 +189,57 @@ check "pr: net is a leg" [ "$(rg pr rev-parse refs/secret-scan/leg/net)" = "$net
 check "pr: revs is the fixed-size form" \
   [ "$(out pr revs)" = "^$mp $f8 --glob=refs/secret-scan/leg/* --not --glob=refs/secret-scan/auto/*" ]
 check "pr: gitleaks-equivalent count = 6 commits + the merge's delta + net" [ "$(count pr)" = 8 ]
+# The remerges' blobs come in ONE prefetch, before any remerge: no merge is remerged with lazy fetching, and the
+# automatic merge is still exactly git's own (the scanned lines cannot change).
+check "pr: the remerges' blobs were prefetched in one request" grep -q 'prefetched [1-9][0-9]* blob(s) for the remerges' "$suite/pr.err"
+check "pr: no merge was remerged with lazy fetching" grep -q 'remerged [1-9][0-9]* merge(s), 0 with lazy fetching' "$suite/pr.err"
+m1p1=$(git -C "$o" rev-parse "$m1^1") # full shas, as scope.sh passes them: they label the conflict markers
+m1p2=$(git -C "$o" rev-parse "$m1^2")
+check "pr: the automatic merge is git's own merge-tree of the parents" \
+  [ "$(rg pr rev-parse "refs/secret-scan/auto/$m1^{tree}")" = "$(git -C "$o" merge-tree --write-tree --no-messages \
+    --allow-unrelated-histories "$m1p1" "$m1p2" | head -n 1)" ]
+# A long-lived branch: main merged in TWICE, both times conflicting on one file. The first merge's main-side blob is in
+# no commit the event introduces (main's commits are behind base) and not in the net change (its base is the SECOND
+# merge's main side), so only the remerge prefetch brings it. With the prefetch off (the control), that remerge falls
+# back to lazy fetching, is counted, and its automatic merge and legs are the same.
+o_first=$o
+w2="$suite/work-ll"
+git init -q "$w2"
+g2() { git -C "$w2" "$@"; }
+ll() { printf '%s\n' "$@" > "$w2/f.txt" && g2 add f.txt; }
+ll a b c && g2 commit -q -m ll-0
+g2 checkout -q -b br
+ll a b-br1 c && g2 commit -q -m ll-br1
+g2 checkout -q main
+ll a b-main1 c && g2 commit -q -m ll-main1
+g2 checkout -q br
+g2 merge -q --no-edit main > /dev/null 2>&1 || true
+ll a b-br1-main1 c && g2 commit -q --no-edit
+ll1=$(g2 rev-parse HEAD)
+ll a b-br2 c && g2 commit -q -m ll-br2
+g2 checkout -q main
+ll a b-main2 c && g2 commit -q -m ll-main2
+llbase=$(g2 rev-parse HEAD)
+g2 checkout -q br
+g2 merge -q --no-edit main > /dev/null 2>&1 || true
+ll a b-br2-main2 c && g2 commit -q --no-edit
+llhead=$(g2 rev-parse HEAD)
+o="$suite/origin-ll.git"
+git clone -q --bare "$w2" "$o"
+git -C "$o" config uploadpack.allowFilter true
+git -C "$o" config uploadpack.allowAnySHA1InWant true
+git -C "$o" update-ref refs/pull/2/head "$llhead"
+runner ll refs/pull/2/head pull_request "$llbase" "$llhead"
+runner ll-nopf refs/pull/2/head pull_request "$llbase" "$llhead" SCOPE_LEG_PREFETCH=0
+o=$o_first
+check "long-lived: scope succeeds" [ "$(cat "$suite/ll.rc")" = 0 ]
+check "long-lived: both merges remerged, 0 with lazy fetching" grep -q 'remerged 2 merge(s), 0 with lazy fetching' "$suite/ll.err"
+check "long-lived, prefetch off: scope succeeds" [ "$(cat "$suite/ll-nopf.rc")" = 0 ]
+check "long-lived, prefetch off: the first merge is remerged with lazy fetching, and counted" \
+  grep -q 'remerged 2 merge(s), 1 with lazy fetching' "$suite/ll-nopf.err"
+check "long-lived, prefetch off: the same automatic merge of the first merge" \
+  [ "$(rg ll-nopf rev-parse "refs/secret-scan/auto/$ll1^{tree}")" = "$(rg ll rev-parse "refs/secret-scan/auto/$ll1^{tree}")" ]
+check "long-lived, prefetch off: the same legs" [ "$(rg ll-nopf for-each-ref --format='%(refname) %(objectname)' refs/secret-scan/ | sort)" = "$(rg ll for-each-ref --format='%(refname) %(objectname)' refs/secret-scan/ | sort)" ]
 tree pr
 check "pr: added lines at their line numbers (new file)" at_line pr "$f1/a.cfg" 3 MARKER-A
 check "pr: a dotfile is materialised" at_line pr "$f2/.env" 1 MARKER-DOTENV

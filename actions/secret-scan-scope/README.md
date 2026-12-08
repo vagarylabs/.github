@@ -67,6 +67,16 @@ commits) are excluded through `refs/secret-scan/auto/*`. One `git fetch` by obje
 event's commits and the net change read. It uses no "have" negotiation, as git's own lazy fetch does; with
 negotiation the server omits any blob reachable from a commit the client holds.
 
+A second fetch by object id, before the remerges, brings every blob a remerge can read that the clone lacks. Those are
+the blobs at paths that differ between each merge's merge base(s) and either parent. A blob:none clone holds every
+tree, so building the list reads no blob. The remerges then run with lazy fetching off (`GIT_NO_LAZY_FETCH=1`). A
+remerge that still misses a blob runs once more with lazy fetching, so the automatic merge and the scanned lines are
+the same either way. The step logs how many remerges needed that fallback ("remerged N merge(s), K with lazy
+fetching"). Without this fetch, merge-ort fetches lazily, one round trip for each merge with a path changed on both
+sides. That is one more round trip for each main merge into a long-lived branch: vagaris #1388 at 09b0e880c842 had
+47 such merges among 84, while the 84 remerges themselves took 3.6 s of CPU with every blob local.
+`SCOPE_LEG_PREFETCH=0` turns the fetch off; the tests use it as the control for the fallback and its count.
+
 **Full** applies to `schedule` and `workflow_dispatch` (the daily sweep), a push of a new branch (`before` all
 zeros), a force-push (`before` not an ancestor of `after`), a base that cannot be fetched, an unprovable range, and
 any other event. It fetches head's whole history (head only, not every branch or tag), then every blob still missing,

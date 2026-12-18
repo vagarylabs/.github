@@ -69,13 +69,25 @@ negotiation the server omits any blob reachable from a commit the client holds.
 
 A second fetch by object id, before the remerges, brings every blob a remerge can read that the clone lacks. Those are
 the blobs at paths that differ between each merge's merge base(s) and either parent. A blob:none clone holds every
-tree, so building the list reads no blob. The remerges then run with lazy fetching off (`GIT_NO_LAZY_FETCH=1`). A
+tree, so building the list reads no blob. The remerges then run with lazy fetching off (`GIT_NO_LAZY_FETCH=1`, and
+`GIT_ALLOW_PROTOCOL=none` because git 2.43.0, Ubuntu 24.04's, does not know the first). A
 remerge that still misses a blob runs once more with lazy fetching, so the automatic merge and the scanned lines are
 the same either way. The step logs how many remerges needed that fallback ("remerged N merge(s), K with lazy
 fetching"). Without this fetch, merge-ort fetches lazily, one round trip for each merge with a path changed on both
 sides. That is one more round trip for each main merge into a long-lived branch: vagaris #1388 at 09b0e880c842 had
 47 such merges among 84, while the 84 remerges themselves took 3.6 s of CPU with every blob local.
 `SCOPE_LEG_PREFETCH=0` turns the fetch off; the tests use it as the control for the fallback and its count.
+
+After the remerges, a third fetch brings what the remerge deltas read and the first two did not: a merge's own
+resolution that only an octopus merge undid. It is nearly always empty, and then no request is made. From then on the
+scanners read every diff locally.
+
+**A connection fault** (an unresolved host, a timeout, a reset, a 5xx) is waited out. The same request runs again
+after 5, 10, 20, 40, then 60 seconds, until faults have cost the step `SCOPE_RETRY_SECONDS` (480). Then the step fails
+with "could not fetch the objects the scan needs", followed by git's own line. A fault never changes the mode or what
+is scanned. An answer from the remote, such as "not our ref", is never retried. The caller's `timeout-minutes` must
+leave room for those eight minutes; `secret-scan.yml` gives its jobs fifteen. Eight, because a cache upload on the home
+runners' line fills it for four to five minutes after a push.
 
 **Full** applies to `schedule` and `workflow_dispatch` (the daily sweep), a push of a new branch (`before` all
 zeros), a force-push (`before` not an ancestor of `after`), a base that cannot be fetched, an unprovable range, and
@@ -103,8 +115,8 @@ These are stated plainly, so nobody reads more coverage into a green check than 
 ## Fail closed
 
 - Any git failure stops the step.
-- A merge that `git merge-tree --write-tree` cannot remerge stops the step: either git is older than 2.38, or the
-  merge failed. There is no fallback both scanners can read. gitleaks 8.30.1 reported nothing for an evil merge
+- A merge that `git merge-tree --write-tree` cannot remerge stops the step. The error says which it was: objects that
+  could not be fetched, a git older than 2.38, or git's own message. There is no fallback both scanners can read. gitleaks 8.30.1 reported nothing for an evil merge
   scanned with `--cc`. With `--remerge-diff` it found the key but reported the path as `b/conf.txt`, so path
   allowlists in `.gitleaks.toml` would no longer match.
 - Full mode refuses to emit unless head's history is complete.

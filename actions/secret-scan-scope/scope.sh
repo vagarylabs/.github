@@ -33,7 +33,7 @@
 #
 # Env: EVENT, PR_BASE, PR_HEAD, MG_BASE, MG_HEAD, PUSH_BEFORE, PUSH_AFTER (action.yml maps them from the event).
 # Knobs: SCOPE_INITIAL_DEPTH (50), SCOPE_DEEPEN (200), SCOPE_DEEPEN_ROUNDS (4), SCOPE_REMOTE (origin),
-#   SCOPE_RETRY_SECONDS (300: what connection faults may cost this step), SCOPE_RETRY_PAUSE (5: the first pause).
+#   SCOPE_RETRY_SECONDS (480: what connection faults may cost this step), SCOPE_RETRY_PAUSE (5: the first pause).
 # Writes to $GITHUB_OUTPUT (else stdout): mode, head, base, merge_base, net, revs, tree_revs, reason, registry_policy.
 #
 # registry_policy says what the caller's accepted-live registry (.github/secret-scan-registry.json) may do in this scan:
@@ -48,7 +48,9 @@ DEPTH=${SCOPE_INITIAL_DEPTH:-50}
 DEEPEN=${SCOPE_DEEPEN:-200}
 ROUNDS=${SCOPE_DEEPEN_ROUNDS:-4}
 REMOTE=${SCOPE_REMOTE:-origin}
-RETRY_SECONDS=${SCOPE_RETRY_SECONDS:-300}
+# Eight minutes: a cache upload on the same line fills it for four to five after every push (2026-12-18), so five would end
+# too close to it.
+RETRY_SECONDS=${SCOPE_RETRY_SECONDS:-480}
 RETRY_PAUSE=${SCOPE_RETRY_PAUSE:-5}
 NS=refs/secret-scan
 LEGS="--glob=$NS/leg/* --not --glob=$NS/auto/*"

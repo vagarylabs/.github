@@ -83,10 +83,11 @@ resolution that only an octopus merge undid. It is nearly always empty, and then
 scanners read every diff locally.
 
 **A connection fault** (an unresolved host, a timeout, a reset, a 5xx) is waited out. The same request runs again
-after 5, 10, 20, 40, then 60 seconds, until faults have cost the step `SCOPE_RETRY_SECONDS` (300). Then the step fails
+after 5, 10, 20, 40, then 60 seconds, until faults have cost the step `SCOPE_RETRY_SECONDS` (480). Then the step fails
 with "could not fetch the objects the scan needs", followed by git's own line. A fault never changes the mode or what
 is scanned. An answer from the remote, such as "not our ref", is never retried. The caller's `timeout-minutes` must
-leave room for those five minutes; `secret-scan.yml` gives its jobs ten.
+leave room for those eight minutes; `secret-scan.yml` gives its jobs fifteen. Eight, because a cache upload on the home
+runners' line fills it for four to five minutes after a push.
 
 **Full** applies to `schedule` and `workflow_dispatch` (the daily sweep), a push of a new branch (`before` all
 zeros), a force-push (`before` not an ancestor of `after`), a base that cannot be fetched, an unprovable range, and

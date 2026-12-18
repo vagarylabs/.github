@@ -25,13 +25,15 @@
 #   - a base that cannot be fetched, or a merge-base that does not resolve after deepening;
 #   - schedule / workflow_dispatch (the daily full sweep), and any event this script does not know.
 #
-# FAIL CLOSED. Every git failure stops the step. A merge that git merge-tree cannot remerge (git older than 2.38, or an
-# error) stops it too: no fallback both scanners can read exists (gitleaks 8.30.1 reads nothing from `--cc` output and
-# mis-reads `--remerge-diff` paths as "b/<path>"). An octopus merge (3+ parents) has no remerge; it is logged, and in
-# range mode the net change still covers it.
+# FAIL CLOSED. Every git failure stops the step. A fault of the connection is waited out first (see remote()); one that
+# lasts stops the step too, and never changes the mode or what is scanned. A merge that git merge-tree cannot remerge
+# (git older than 2.38, or an error) stops it too: no fallback both scanners can read exists (gitleaks 8.30.1 reads
+# nothing from `--cc` output and mis-reads `--remerge-diff` paths as "b/<path>"). An octopus merge (3+ parents) has no
+# remerge; it is logged, and in range mode the net change still covers it.
 #
 # Env: EVENT, PR_BASE, PR_HEAD, MG_BASE, MG_HEAD, PUSH_BEFORE, PUSH_AFTER (action.yml maps them from the event).
-# Knobs: SCOPE_INITIAL_DEPTH (50), SCOPE_DEEPEN (200), SCOPE_DEEPEN_ROUNDS (4), SCOPE_REMOTE (origin).
+# Knobs: SCOPE_INITIAL_DEPTH (50), SCOPE_DEEPEN (200), SCOPE_DEEPEN_ROUNDS (4), SCOPE_REMOTE (origin),
+#   SCOPE_RETRY_SECONDS (300: what connection faults may cost this step), SCOPE_RETRY_PAUSE (5: the first pause).
 # Writes to $GITHUB_OUTPUT (else stdout): mode, head, base, merge_base, net, revs, tree_revs, reason, registry_policy.
 #
 # registry_policy says what the caller's accepted-live registry (.github/secret-scan-registry.json) may do in this scan:
@@ -46,9 +48,16 @@ DEPTH=${SCOPE_INITIAL_DEPTH:-50}
 DEEPEN=${SCOPE_DEEPEN:-200}
 ROUNDS=${SCOPE_DEEPEN_ROUNDS:-4}
 REMOTE=${SCOPE_REMOTE:-origin}
+RETRY_SECONDS=${SCOPE_RETRY_SECONDS:-300}
+RETRY_PAUSE=${SCOPE_RETRY_PAUSE:-5}
 NS=refs/secret-scan
 LEGS="--glob=$NS/leg/* --not --glob=$NS/auto/*"
 out=${GITHUB_OUTPUT:-/dev/stdout}
+# git's messages are matched below, and id lists are compared, so both must not depend on the runner's language.
+# A connection that carries nothing for two minutes counts as a fault; git alone sets no such limit.
+export LC_ALL=C GIT_HTTP_LOW_SPEED_LIMIT=1 GIT_HTTP_LOW_SPEED_TIME=120
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
 
 say() { echo "secret-scan scope: $*" >&2; }
 die() { echo "::error::secret-scan scope: $*" >&2; exit 1; }
@@ -56,7 +65,42 @@ emit() { printf '%s\n' "$@" >> "$out"; }
 is_sha() { [[ "${1:-}" =~ ^[0-9a-f]{40}$ ]]; }
 shallow_file() { echo "$(git rev-parse --git-dir)/shallow"; }
 
-fetch() { git fetch --quiet --no-tags --filter=blob:none "$@" "$REMOTE" "${want[@]}"; }
+# How git words a fault of the connection, not an answer from the remote ("not our ref", "Repository not found").
+FAULT='Could not resolve|Failed to connect|Couldn.t connect|Connection (refused|reset|timed out|was reset|closed)'
+FAULT+='|[Tt]imed out|Operation too slow|Network is unreachable|No route to host|Recv failure|Send failure|Empty reply'
+FAULT+='|SSL_|gnutls|early EOF|unexpected disconnect|hung up unexpectedly|RPC failed|transfer closed'
+FAULT+='|returned error: (429|5[0-9][0-9])'
+net_fault() { ! grep -q 'not our ref' "$tmp/err" && grep -qE "$FAULT" "$tmp/err"; }
+# git's own line for the last failure: the connection fault if there was one, else its first error.
+git_line() { grep -m1 -E "$FAULT" "$tmp/err" || grep -m1 -E '^(fatal|error):' "$tmp/err" || tail -n 1 "$tmp/err"; }
+no_objects() { die "could not fetch the objects the scan needs: $(git_line)"; }
+
+# Every git command that may talk to the remote: remote <stdin file> <command...>; its output goes to $tmp/out.
+# A connection fault is waited out: the SAME command runs again after 5, 10, 20, 40, then 60 s, until faults have cost
+# this step RETRY_SECONDS (the job has its own time limit), and then the step fails. So a fault never reaches the
+# caller, which would take it for an answer and scan something else. Any other failure is the caller's, at once.
+lost=0
+remote() {
+  local input=$1 rc began pause=$RETRY_PAUSE
+  shift
+  while :; do
+    rc=0
+    began=$SECONDS
+    "$@" < "$input" > "$tmp/out" 2> "$tmp/err" || rc=$?
+    cat "$tmp/err" >&2
+    if [ "$rc" -eq 0 ] || ! net_fault; then return "$rc"; fi
+    lost=$((lost + SECONDS - began))
+    [ "$lost" -lt "$RETRY_SECONDS" ] || no_objects
+    [ $((lost + pause)) -le "$RETRY_SECONDS" ] || pause=$((RETRY_SECONDS - lost))
+    say "connection fault; the same request again in ${pause}s ($lost of ${RETRY_SECONDS}s used)"
+    sleep "$pause"
+    lost=$((lost + pause))
+    pause=$((pause * 2))
+    [ "$pause" -le 60 ] || pause=60
+  done
+}
+
+fetch() { remote /dev/null git fetch --quiet --no-tags --filter=blob:none "$@" "$REMOTE" "${want[@]}"; }
 
 # A commit built locally for the scan, never pushed: a fixed identity and the source commit's date, so the same inputs
 # give the same SHA in both scanner jobs. Usage: synth <tree> <unix-seconds> <subject> [-p <parent>]...
@@ -69,9 +113,19 @@ synth() {
       git commit-tree --no-gpg-sign "$tree" "$@"
 }
 
+# Why a remerge failed: objects that could not be fetched, a git that is too old, or else git's own words.
+remerge_failed() {
+  local version
+  ! grep -q 'from promisor remote' "$tmp/err" || no_objects
+  version=$(git version | awk '{ print $3 }')
+  printf '2.38\n%s\n' "$version" | sort -VC ||
+    die "git merge-tree --write-tree failed for merge $1: remerging needs git >= 2.38, this is $version"
+  die "git merge-tree --write-tree failed (rc=$2) for merge $1: $(git_line)"
+}
+
 # A remerge-delta commit for every two-parent merge that `git rev-list <args>` selects.
 merge_legs() {
-  local list m p1 p2 extra res rc tree ct auto delta updates="" n=0 oct=0 lazy=0
+  local list m p1 p2 extra rc tree ct auto delta updates="" n=0 oct=0 lazy=0
   [ "${SCOPE_LEG_PREFETCH:-1}" = 0 ] || prefetch_legs "$@"
   list=$(git rev-list --min-parents=2 --parents "$@")
   while read -r m p1 p2 extra; do
@@ -84,15 +138,17 @@ merge_legs() {
     rc=0
     # Lazy fetching off: prefetch_legs fetched every blob a remerge can read. A blob it missed fails THIS remerge
     # (rc 128), which then runs again with lazy fetching, so the automatic merge, and the scanned lines, never change.
-    res=$(GIT_NO_LAZY_FETCH=1 git merge-tree --write-tree --no-messages --allow-unrelated-histories "$p1" "$p2" 2> /dev/null) || rc=$?
+    # git 2.43.0 (Ubuntu 24.04) does not know GIT_NO_LAZY_FETCH; with no protocol allowed, its lazy fetch fails at once.
+    GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=none \
+      git merge-tree --write-tree --no-messages --allow-unrelated-histories "$p1" "$p2" > "$tmp/out" 2> /dev/null || rc=$?
     if [ "$rc" -gt 1 ]; then
       lazy=$((lazy + 1))
       rc=0
-      res=$(git merge-tree --write-tree --no-messages --allow-unrelated-histories "$p1" "$p2") || rc=$?
+      remote /dev/null git merge-tree --write-tree --no-messages --allow-unrelated-histories "$p1" "$p2" || rc=$?
     fi
-    tree=${res%%$'\n'*}
-    { [ "$rc" -le 1 ] && is_sha "$tree"; } ||
-      die "git merge-tree --write-tree failed (rc=$rc) for merge $m: remerging needs git >= 2.38 ($(git version)) and both parents' history"
+    tree=""
+    read -r tree < "$tmp/out" || true
+    { [ "$rc" -le 1 ] && is_sha "$tree"; } || remerge_failed "$m" "$rc"
     ct=$(git show -s --format=%ct "$m")
     auto=$(synth "$tree" "$ct" "automatic remerge of $m")
     delta=$(synth "$(git rev-parse "$m^{tree}")" "$ct" "remerge delta of merge $m" -p "$auto")
@@ -112,8 +168,8 @@ merge_legs() {
 # 09b0e880c842: 47 of 84 merges; the 84 remerges themselves are 3.6 s of CPU with every blob local).
 # SCOPE_LEG_PREFETCH=0 turns it off: the tests' control for the lazy fallback and its count.
 prefetch_legs() {
-  local m p1 p2 extra bases b0 b want
-  want=$(git rev-list --min-parents=2 --parents "$@" | while read -r m p1 p2 extra; do
+  local m p1 p2 extra bases b0 b
+  git rev-list --min-parents=2 --parents "$@" | while read -r m p1 p2 extra; do
     { [ -n "$m" ] && [ -z "$extra" ]; } || continue
     bases=$(git merge-base --all "$p1" "$p2") || continue # none: the remerge itself decides (unrelated histories)
     b0=${bases%%$'\n'*}
@@ -123,23 +179,33 @@ prefetch_legs() {
       [ "$b" = "$b0" ] || git diff-tree -r --no-renames --no-abbrev "$b0" "$b"
     done
   done | awk '/^:/ { if ($1 != ":160000" && $3 !~ /^0+$/) print $3; if ($2 != "160000" && $4 !~ /^0+$/) print $4 }' |
-    sort -u | GIT_NO_LAZY_FETCH=1 git cat-file --batch-check='%(objectname) %(objecttype)' |
-    awk '$2 == "missing" { print $1 }') || die "listing the blobs the remerges read failed"
-  say "prefetched $(printf '%s' "$want" | grep -c . || true) blob(s) for the remerges"
-  [ -z "$want" ] || printf '%s\n' "$want" | fetch_ids
+    absent > "$tmp/ids" || die "listing the blobs the remerges read failed"
+  fetch_ids
+  say "prefetched $(grep -c . "$tmp/ids" || true) blob(s) for the remerges"
 }
 
 # Fetch, in one round trip, every blob the scanned diffs read; else git fetches them commit by commit during the scan.
 prefetch() {
-  local oids
-  oids=$(git log --raw --no-renames --no-abbrev --format= "$@" |
-    awk '/^:/ { if ($1 != ":160000" && $3 !~ /^0+$/) print $3; if ($2 != "160000" && $4 !~ /^0+$/) print $4 }' | sort -u)
-  [ -z "$oids" ] || printf '%s\n' "$oids" | fetch_ids
+  git log --raw --no-renames --no-abbrev --format= "$@" |
+    awk '/^:/ { if ($1 != ":160000" && $3 !~ /^0+$/) print $3; if ($2 != "160000" && $4 !~ /^0+$/) print $4 }' |
+    absent > "$tmp/ids" || die "listing the blobs the scanned diffs read failed"
+  fetch_ids
 }
 
-# Fetch objects by id (stdin), as git's own lazy fetch does: with no "have" negotiation, else the remote omits any
-# object reachable from a commit we hold, wanted or not.
-fetch_ids() { git -c fetch.negotiationAlgorithm=noop fetch --quiet --no-tags --no-write-fetch-head --stdin "$REMOTE"; }
+# Of the ids on stdin, those this clone does not hold. The held ids are listed and compared, because asking git for one
+# absent id makes it fetch that id, one request each (git 2.43.0 cannot be told not to). If the list of held ids were
+# short, more would be asked for than needed, never less; git's "uses promisor remotes" warning says nothing new here.
+absent() {
+  sort -u | comm -23 - <(git cat-file --batch-all-objects --unordered --batch-check='%(objectname)' 2> /dev/null | sort -u)
+}
+
+# Fetch the objects listed in $tmp/ids, in one request, as git's own lazy fetch does: with no "have" negotiation, else
+# the remote omits any object reachable from a commit we hold, wanted or not.
+fetch_ids() {
+  [ -s "$tmp/ids" ] || return 0
+  remote "$tmp/ids" git -c fetch.negotiationAlgorithm=noop fetch --quiet --no-tags --no-write-fetch-head --stdin "$REMOTE" ||
+    no_objects
+}
 
 full() {
   say "FULL history: $1"
@@ -149,13 +215,13 @@ full() {
   # still applies the checkout's blob filter), then fetch by id every blob still missing, in one request, and VERIFY.
   # A single `fetch --refetch --unshallow` was measured to leave blobs missing in a sparse checkout.
   if [ -f "$(shallow_file)" ]; then
-    git fetch --quiet --no-tags --unshallow "$REMOTE" "$head"
+    remote /dev/null git fetch --quiet --no-tags --unshallow "$REMOTE" "$head" || no_objects
   else
-    git fetch --quiet --no-tags "$REMOTE" "$head"
+    remote /dev/null git fetch --quiet --no-tags "$REMOTE" "$head" || no_objects
   fi
   local missing
-  missing=$(git rev-list --objects --missing=print "$head" | sed -n 's/^?//p')
-  [ -z "$missing" ] || printf '%s\n' "$missing" | fetch_ids
+  git rev-list --objects --missing=print "$head" | sed -n 's/^?//p' > "$tmp/ids"
+  fetch_ids
   missing=$(git rev-list --objects --missing=print "$head" | grep -c '^?' || true)
   [ "$missing" = 0 ] || die "$missing object(s) reachable from $head are still missing after the full fetch"
   if [ -f "$(shallow_file)" ] && [ "$(git rev-list "$head" | grep -cxFf "$(shallow_file)" || true)" != 0 ]; then
@@ -204,8 +270,8 @@ for _ in $(seq 1 "$ROUNDS"); do
   fetch --deepen="$DEEPEN" || break
 done
 if ! proven; then
-  # One last, still-narrow attempt: full history of just these two commits.
-  fetch --unshallow 2> /dev/null || true
+  # One last, still-narrow attempt: full history of just these two commits (a complete clone has nothing to unshallow).
+  [ ! -f "$(shallow_file)" ] || fetch --unshallow || true
   proven || full "range $base..$head not provable (merge-base unresolved)"
 fi
 if [ "$event" = push ] && ! git merge-base --is-ancestor "$base" "$head"; then
@@ -216,10 +282,12 @@ n=$(git rev-list --count "$base..$head")
 mb=$(git merge-base "$base" "$head")
 net=$(synth "$(git rev-parse "$head^{tree}")" "$(git show -s --format=%ct "$head")" "net change $mb..$head" -p "$mb")
 git update-ref "$NS/leg/net" "$net"
-# The event's commits and the net change read only objects the remote has. A merge leg's automatic-merge side holds
-# blobs git merge-tree wrote locally (conflict markers), which no remote has, so the legs are left to lazy fetching.
 prefetch "^$base" "$head" "$net"
 merge_legs "^$base" "$head"
+# What the legs' diffs read and neither request above brought: a merge's own resolution that only an octopus merge
+# undid. The blobs git merge-tree wrote (conflict markers) are on no remote, but this clone holds them, so it does not
+# ask for them. After this the scanners read everything locally.
+prefetch "^$base" "--glob=$NS/leg/*" --not "--glob=$NS/auto/*"
 revs="^$base $head $LEGS"
 say "RANGE ${base:0:12}..${head:0:12}: $n commit(s), proven (merge-base resolved, no shallow boundary inside); $legs_note; net change ${mb:0:12}..${head:0:12} as ${net:0:12}"
 emit "mode=range" "base=$base" "head=$head" "merge_base=$mb" "net=$net" "revs=$revs" "tree_revs=$revs" \

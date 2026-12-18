@@ -329,6 +329,99 @@ runner nobase refs/pull/1/merge pull_request 11111111111111111111111111111111111
 full_case nobase "a base the origin does not have" "$f8"
 check "every case exits 0" sh -c 'for f in "$1"/*.rc; do [ "$(cat "$f")" = 0 ] || exit 1; done' _ "$suite"
 
+# ── the connection fails: waited out, or the step is red and says so; never another mode or fewer commits ────────────
+# A git that loses its connection in every command holding the word $FAULT_WORD (default: fetch). The first try of each
+# fails and the second passes; with FAULT_ALWAYS none passes. OLD_GIT=1 plays a git without merge-tree --write-tree.
+mkdir "$suite/shim"
+cat > "$suite/shim/git" <<SHIM
+#!/usr/bin/env bash
+real='$(command -v git)'
+SHIM
+cat >> "$suite/shim/git" <<'SHIM'
+if [ -n "${OLD_GIT:-}" ]; then
+  case "$1" in
+    version) echo "git version 2.34.1" && exit 0 ;;
+    merge-tree) echo "usage: git merge-tree <base-tree> <branch1> <branch2>" >&2 && exit 129 ;;
+  esac
+elif [[ " $* " == *" ${FAULT_WORD:-fetch} "* ]]; then
+  if [ -n "${FAULT_ALWAYS:-}" ] || [ ! -e "$FAULT_STATE" ]; then
+    : > "$FAULT_STATE"
+    echo "fatal: unable to access 'https://github.com/o/r/': Could not resolve host: github.com" >&2
+    echo "fatal: could not fetch 1111111111111111111111111111111111111111 from promisor remote" >&2
+    exit 128
+  fi
+  rm -f "$FAULT_STATE"
+fi
+exec "$real" "$@"
+SHIM
+chmod +x "$suite/shim/git"
+faulty() { # faulty <name> <ref> <event> <base> <head> [VAR=value ...]: runner, with the shim first in PATH
+  runner "$@" PATH="$suite/shim:$PATH" FAULT_STATE="$suite/$1.state"
+}
+refs_of() { rg "$1" for-each-ref --format='%(refname) %(objectname)' refs/secret-scan/ | sort; }
+# Red when a fault is not waited out (the step fails) or is taken for an answer (the run falls back to full mode).
+faulty blip refs/pull/1/merge pull_request "$mp" "$f8" SCOPE_RETRY_PAUSE=0
+check "each fetch fails once: scope succeeds" [ "$(cat "$suite/blip.rc")" = 0 ]
+check "each fetch fails once: the faults were real" [ "$(grep -c 'connection fault' "$suite/blip.err")" -ge 2 ]
+check "each fetch fails once: the same outputs as without a fault" cmp -s "$suite/blip.out" "$suite/pr.out"
+check "each fetch fails once: the same legs" [ "$(refs_of blip)" = "$(refs_of pr)" ]
+tree blip
+check "each fetch fails once: the same added lines" diff -r "$suite/blip.tree" "$suite/pr.tree"
+faulty blip-full "$mp" schedule "" "$mp" SCOPE_RETRY_PAUSE=0
+check "each fetch fails once, full mode: the same outputs" cmp -s "$suite/blip-full.out" "$suite/sched.out"
+check "each fetch fails once, full mode: the same legs" [ "$(refs_of blip-full)" = "$(refs_of sched)" ]
+# Red when a lasting fault passes, changes the mode, emits something to scan, or is blamed on git's version.
+gone() { # gone <name> <description>: the step stopped, and its error names the connection
+  check "$2: the step is red" [ "$(cat "$suite/$1.rc")" = 1 ]
+  check "$2: the error names the fetch and git's own line" grep -qF \
+    "::error::secret-scan scope: could not fetch the objects the scan needs: fatal: unable to access 'https://github.com/o/r/': Could not resolve host: github.com" \
+    "$suite/$1.err"
+  check "$2: nothing is given to the scanners, and git's version is not blamed" \
+    eval '[ ! -s "$suite/'"$1"'.out" ] && ! grep -qE "FULL history|2\.38" "$suite/'"$1"'.err"'
+}
+faulty down refs/pull/1/merge pull_request "$mp" "$f8" FAULT_ALWAYS=1 SCOPE_RETRY_PAUSE=1 SCOPE_RETRY_SECONDS=2
+gone down "no connection at all"
+check "no connection at all: it was tried again first" grep -q 'connection fault' "$suite/down.err"
+faulty down-ids refs/pull/1/merge pull_request "$mp" "$f8" FAULT_ALWAYS=1 FAULT_WORD=fetch.negotiationAlgorithm=noop SCOPE_RETRY_SECONDS=0
+gone down-ids "the connection goes before the blobs"
+faulty down-lazy refs/pull/1/merge pull_request "$mp" "$f8" FAULT_ALWAYS=1 FAULT_WORD=merge-tree SCOPE_RETRY_SECONDS=0
+gone down-lazy "the connection goes in a remerge's own fetch"
+# Control: the version is blamed when, and only when, git is too old.
+faulty old-git refs/pull/1/merge pull_request "$mp" "$f8" OLD_GIT=1
+check "git 2.34: the step is red and names the version" \
+  eval '[ "$(cat "$suite/old-git.rc")" = 1 ] && grep -q "needs git >= 2.38, this is 2.34.1" "$suite/old-git.err"'
+
+# After scope.sh the scanners read every diff locally: a blob left to git's lazy fetch is one request each, with no
+# second try. once.txt is in one merge's own resolution, and an octopus merge (which has no leg) drops it again, so it
+# is in no commit's diff, not in the net change, and no remerge reads it. Red without the last prefetch.
+w3="$suite/work-once"
+git init -q "$w3"
+g3() { git -C "$w3" "$@"; }
+file3() { echo "$2" > "$w3/$1" && g3 add "$1" && g3 commit -q -m "$1"; }
+file3 a.txt a
+for b in br s1 s2; do g3 checkout -q -b "$b" main && file3 "$b.txt" "$b"; done
+g3 checkout -q main
+file3 m.txt m
+g3 checkout -q br
+g3 merge -q --no-commit main > /dev/null 2>&1
+echo MARKER-ONCE > "$w3/once.txt" && g3 add once.txt && g3 commit -q --no-edit
+once=$(g3 rev-parse HEAD)
+g3 rm -q once.txt
+octo=$(g3 commit-tree -m octopus -p "$once" -p s1 -p s2 "$(g3 write-tree)")
+g3 update-ref refs/heads/br "$octo"
+o="$suite/origin-once.git"
+git clone -q --bare "$w3" "$o"
+git -C "$o" config uploadpack.allowFilter true
+git -C "$o" config uploadpack.allowAnySHA1InWant true
+runner once "$octo" pull_request "$(g3 rev-parse main)" "$octo"
+o=$o_first
+for r in pr ll once; do
+  rg "$r" remote set-url origin "file://$suite/no-such-origin.git" # from here on a lazy fetch fails
+  rm -rf "$suite/$r.tree"
+  check "$r: every scanned diff is read without the remote" tree "$r"
+done
+check "once: the resolution only an octopus merge undid is scanned" at_line once "$once/once.txt" 1 MARKER-ONCE
+
 # ── diffscan.py: refusals ──────────────────────────────────────────────────────────────────────────────────────
 rc_of() { set +e; "$@" > "$suite/last.out" 2>&1; echo $?; set -e; }
 check "revs with a foreign token are refused (exit 2)" [ "$(cd "$suite/pr" && rc_of python3 "$diffscan" count "$f8 --all")" = 2 ]

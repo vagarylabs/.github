@@ -549,7 +549,7 @@ class WorkflowTests(unittest.TestCase):
         "Write the trusted classifier, manifest and actionlint config",
         "Resolve exact base and head SHAs",
         "Check out the PR head as data (no credentials kept, nothing executed)",
-        "Bind base, head and merge-base in the local object store",
+        "Fetch the head and base histories, then bind base, head and merge-base",
         "Classify against BASE (integrity)",
         "Check every job's timeout-minutes against the completion floor (HEAD tree)",
         "Check that a fresh App token reads a sibling only through sibling-repo-read (HEAD tree)",
@@ -606,7 +606,8 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("persist-credentials: false", job)
         self.assertIn("PR_HEAD: ${{ github.event.pull_request.head.sha }}", job)
         self.assertNotIn("\n    permissions:", job)
-        self.assertIn("fetch-depth: 0", job)
+        self.assertIn("fetch-depth: 1", job)  # the head alone; the fetch step adds the two histories
+        self.assertNotIn("fetch-depth: 0", job)
         self.assertIn("merge_base=", job)
         self.assertEqual(len(re.findall(r"^\s+uses: actions/checkout@", job, re.M)), 1)  # one checkout serves every judge
         # The trusted bytes are written by the FIRST step, so no earlier failure (a base the checkout did not bring) can

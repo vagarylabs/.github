@@ -66,7 +66,8 @@ INTERIM_REPORT_ONLY = True
 #     .github/workflows/trusted-workflow-integrity.yml
 SIGNER_PATHS = (".github/workflows/sign-image.yml", "trusted/tests/test_sign_image.py")
 JUDGE_PATHS = (".github/workflows/trusted-protected-paths.yml", "trusted/templates/trusted-protected-paths.yml.in",
-               "trusted/templates/_shas.yml.in", "trusted/templates/_resolve_shas.yml.in", "trusted/classify.py",
+               "trusted/templates/_shas.yml.in", "trusted/templates/_shas_two_tips.yml.in",
+               "trusted/templates/_resolve_shas.yml.in", "trusted/classify.py",
                "trusted/manifest.json", "trusted/render.py", "trusted/tests/test_trusted.py",
                "trusted/tests/test_merge_result.py")
 BLOCKING_PATHS = frozenset(SIGNER_PATHS + JUDGE_PATHS)
@@ -330,7 +331,7 @@ def empty_tree():
 # keeps these reads local where git honours it (2.50.1 does, and prints `missing`; the upstream 2.43.0 build probed
 # here ignores it). Nothing relies on it: a fetched object is the real object (git checks it against its name) and is
 # then local for the reads that follow, and a fetch that fails exits non-zero or prints `missing`, both fail closed.
-# The job's full clone (fetch-depth 0, no filter, in _shas.yml.in) is what keeps the state readable.
+# The job's full history of head and base (no depth, no filter, in _shas_two_tips.yml.in) keeps the state readable.
 ATTRIBUTES_FILE = b".gitattributes"
 
 

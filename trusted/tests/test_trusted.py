@@ -205,7 +205,8 @@ class SignerBlockingTests(unittest.TestCase):
     # (it holds the drift tests: WorkflowTests.test_generated_workflows_are_current and
     # test_inline_copies_are_byte_identical).
     JUDGE = (".github/workflows/trusted-protected-paths.yml", "trusted/templates/trusted-protected-paths.yml.in",
-             "trusted/templates/_shas.yml.in", "trusted/templates/_resolve_shas.yml.in", "trusted/classify.py",
+             "trusted/templates/_shas.yml.in", "trusted/templates/_shas_two_tips.yml.in",
+             "trusted/templates/_resolve_shas.yml.in", "trusted/classify.py",
              "trusted/manifest.json", "trusted/render.py", "trusted/tests/test_trusted.py",
              "trusted/tests/test_merge_result.py")
 
@@ -330,6 +331,8 @@ class SignerBlockingTests(unittest.TestCase):
         # plus the regression tests of what the judge classifies (B1, N1, N2, merge_group)
         inputs |= {str(WORKFLOWS["trusted-protected-paths"].relative_to(ROOT)), "trusted/render.py",
                    str(pathlib.Path(__file__).resolve().relative_to(ROOT)), "trusted/tests/test_merge_result.py"}
+        # and the secret scan's checkout fragment, which the judge no longer includes and which stays protected
+        inputs.add("trusted/templates/_shas.yml.in")
         self.assertEqual(inputs, set(self.JUDGE))
         self.assertLessEqual(inputs, classify.BLOCKING_PATHS)
         for path in classify.BLOCKING_PATHS:

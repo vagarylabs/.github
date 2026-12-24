@@ -151,7 +151,8 @@ jobs:
           #     .github/workflows/trusted-workflow-integrity.yml
           SIGNER_PATHS = (".github/workflows/sign-image.yml", "trusted/tests/test_sign_image.py")
           JUDGE_PATHS = (".github/workflows/trusted-protected-paths.yml", "trusted/templates/trusted-protected-paths.yml.in",
-                         "trusted/templates/_shas.yml.in", "trusted/templates/_resolve_shas.yml.in", "trusted/classify.py",
+                         "trusted/templates/_shas.yml.in", "trusted/templates/_shas_two_tips.yml.in",
+                         "trusted/templates/_resolve_shas.yml.in", "trusted/classify.py",
                          "trusted/manifest.json", "trusted/render.py", "trusted/tests/test_trusted.py",
                          "trusted/tests/test_merge_result.py")
           BLOCKING_PATHS = frozenset(SIGNER_PATHS + JUDGE_PATHS)
@@ -415,7 +416,7 @@ jobs:
           # keeps these reads local where git honours it (2.50.1 does, and prints `missing`; the upstream 2.43.0 build probed
           # here ignores it). Nothing relies on it: a fetched object is the real object (git checks it against its name) and is
           # then local for the reads that follow, and a fetch that fails exits non-zero or prints `missing`, both fail closed.
-          # The job's full clone (fetch-depth 0, no filter, in _shas.yml.in) is what keeps the state readable.
+          # The job's full history of head and base (no depth, no filter, in _shas_two_tips.yml.in) keeps the state readable.
           ATTRIBUTES_FILE = b".gitattributes"
 
 
@@ -2934,7 +2935,7 @@ jobs:
               "vagarylabs/.github": {
                 "protected": [
                   {"class": "ci-judge", "patterns": [".github/workflows/*", ".github/actions/**", ".gitleaks.toml", ".gitleaksignore", ".trivyignore", ".trivyignore.yaml", "trivy.yaml", "trivy.yml", ".semgrepignore", ".semgrep.yml", ".semgrep.yaml", ".semgrep/**", "zizmor.yml", "zizmor.yaml", ".github/zizmor.yml", ".github/zizmor.yaml", ".github/actionlint.yaml", ".github/actionlint.yml", "sgconfig.yml", ".ast-grep/**", ".shellcheckrc", "*/.shellcheckrc", "lychee.toml", ".lycheeignore", ".syft.yaml", ".syft.yml", "docs/exception-register.json", ".github/secret-scan-registry.json", "scripts/ci/secret-scan-registry.json", "security/vex/**", ".grype.yaml", ".grype.yml", ".grype/**", ".hadolint.yaml", ".hadolint.yml", ".github/codeql/**", ".snyk", "osv-scanner.toml", ".checkov.yml", ".checkov.yaml", ".github/dependency-review-config.yml"]},
-                  {"class": "authority-binding", "patterns": [".github/workflows/sign-image.yml", "trusted/tests/test_sign_image.py", ".github/workflows/trusted-protected-paths.yml", "trusted/templates/trusted-protected-paths.yml.in", "trusted/templates/_shas.yml.in", "trusted/templates/_resolve_shas.yml.in", "trusted/classify.py", "trusted/manifest.json", "trusted/render.py", "trusted/tests/test_trusted.py", "trusted/tests/test_merge_result.py"]}
+                  {"class": "authority-binding", "patterns": [".github/workflows/sign-image.yml", "trusted/tests/test_sign_image.py", ".github/workflows/trusted-protected-paths.yml", "trusted/templates/trusted-protected-paths.yml.in", "trusted/templates/_shas.yml.in", "trusted/templates/_shas_two_tips.yml.in", "trusted/templates/_resolve_shas.yml.in", "trusted/classify.py", "trusted/manifest.json", "trusted/render.py", "trusted/tests/test_trusted.py", "trusted/tests/test_merge_result.py"]}
                 ],
                 "ratchet_files": []
               },
@@ -3050,16 +3051,42 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ steps.shas.outputs.head }}
-          fetch-depth: 0
+          # The head commit alone. The next step adds the history of the head and of the base, and nothing else: no
+          # other branch and no tag is read by any judge.
+          fetch-depth: 1
           persist-credentials: false
-      - name: Bind base, head and merge-base in the local object store
+      - name: Fetch the head and base histories, then bind base, head and merge-base
         id: mb
         env:
           BASE: ${{ steps.shas.outputs.base }}
           HEAD_SHA: ${{ steps.shas.outputs.head }}
+          # pull_request only (empty on merge_group): its live tip is what protected-paths judges against.
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # fetch-depth 0 brought every branch; a base it did not bring fails closed (no credentials kept to refetch).
+          # FULL history, FULL objects, of two or three tips. Never a depth: a shallow boundary can hide a merge base.
+          # Never a filter: classify.py reads an object it cannot get as an absent file, which would pass.
+          wants=("$HEAD_SHA" "$BASE")
+          if [ -n "$BASE_REF" ]; then
+            git check-ref-format "refs/heads/$BASE_REF"
+            wants+=("+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF")
+          fi
+          deepen=()
+          if [ "$(git rev-parse --is-shallow-repository)" = true ]; then deepen=(--unshallow); fi
+          # The token lives in this one command's environment: not in argv and not in any git config file.
+          auth="$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::$auth"
+          # Three tries, as actions/checkout gives its own fetch; the last failure fails the step.
+          try=1
+          until GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader" \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+            git fetch --no-tags --no-recurse-submodules ${deepen[@]+"${deepen[@]}"} origin "${wants[@]}"; do
+            [ "$try" -lt 3 ] || { echo "::error::the fetch failed $try times"; exit 1; }
+            try=$((try + 1))
+            sleep 5
+          done
+          [ "$(git rev-parse --is-shallow-repository)" = false ] || { echo "::error::the history is still shallow"; exit 1; }
           git cat-file -e "${BASE}^{commit}" || { echo "::error::base $BASE is not in the fetched history"; exit 1; }
           git cat-file -e "${HEAD_SHA}^{commit}"
           [ "$(git rev-parse HEAD)" = "$HEAD_SHA" ] || { echo "::error::checkout is not the PR head"; exit 1; }

@@ -91,7 +91,7 @@ jobs:
           cat > "$d/actionlint.yaml" <<'TRUSTED_ACTIONLINT_YAML'
           {{INLINE:trusted/actionlint.yaml}}
           TRUSTED_ACTIONLINT_YAML
-{{INCLUDE:_shas.yml.in}}
+{{INCLUDE:_shas_two_tips.yml.in}}
       - name: Classify against BASE (integrity)
         env:
           REPO: ${{ github.repository }}

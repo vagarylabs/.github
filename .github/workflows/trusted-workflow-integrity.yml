@@ -3089,20 +3089,23 @@ jobs:
         run: |
           set -euo pipefail
           # FULL history, FULL objects, of two or three tips. Never a depth: a shallow boundary can hide a merge base.
-          # Never a filter: classify.py reads an object it cannot get as an absent file, which would pass.
+          # Never a filter: the judges read file objects, and some read one they cannot get as an absent file.
           wants=("$HEAD_SHA" "$BASE")
           if [ -n "$BASE_REF" ]; then
             git check-ref-format "refs/heads/$BASE_REF"
             wants+=("+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF")
           fi
-          deepen=()
-          if [ "$(git rev-parse --is-shallow-repository)" = true ]; then deepen=(--unshallow); fi
           # The token lives in this one command's environment: not in argv and not in any git config file.
           auth="$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
           echo "::add-mask::$auth"
           # Three tries, as actions/checkout gives its own fetch; the last failure fails the step.
+          # Each try asks again whether to unshallow: one that failed may already have completed the history, and
+          # --unshallow on a complete repository is an error of its own, which would hide the real one.
           try=1
-          until GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader" \
+          until
+            deepen=()
+            if [ "$(git rev-parse --is-shallow-repository)" = true ]; then deepen=(--unshallow); fi
+            GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader" \
             GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
             git fetch --no-tags --no-recurse-submodules ${deepen[@]+"${deepen[@]}"} origin "${wants[@]}"; do
             [ "$try" -lt 3 ] || { echo "::error::the fetch failed $try times"; exit 1; }

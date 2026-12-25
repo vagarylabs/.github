@@ -3,6 +3,7 @@ origin and holds that the judges see exactly what they see in a full clone."""
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -81,10 +82,12 @@ class TwoTipFetchTests(unittest.TestCase):
         git(d, "checkout", "-q", "--detach", self.head)
         return d
 
-    def run_step(self, name, d, base, base_ref):
+    def run_step(self, name, d, base, base_ref, path=None):
         out = d + ".out"
         env = {**ENV, "BASE": base, "HEAD_SHA": self.head, "BASE_REF": base_ref, "TOKEN": "not-a-token",
                "GITHUB_OUTPUT": out, "GITHUB_SERVER_URL": "https://github.invalid"}
+        if path:
+            env["PATH"] = path + os.pathsep + env["PATH"]
         return subprocess.run(["bash", "-c", step_script(name)], cwd=d, env=env, capture_output=True, text=True)
 
     def judge(self, d, mode, *extra):
@@ -126,6 +129,27 @@ class TwoTipFetchTests(unittest.TestCase):
         r = self.run_step(WORKFLOWS[1], d, self.base, "")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(git(d, "for-each-ref", "refs/remotes/origin/main"), "")
+
+    def test_a_try_that_unshallowed_and_then_failed_is_tried_again(self):
+        # git on PATH runs every command for real; the first fetch then reports failure after doing all its work.
+        shim = pathlib.Path(tempfile.mkdtemp(dir=self.tmp.name))
+        log = shim / "fetches"
+        (shim / "git").write_text(textwrap.dedent("""\
+            #!/bin/sh
+            [ "$1" = fetch ] || exec '%(git)s' "$@"
+            echo "$*" >> '%(log)s'
+            '%(git)s' "$@" || exit $?
+            [ "$(wc -l < '%(log)s')" -gt 1 ]
+            """) % {"git": shutil.which("git"), "log": log})
+        (shim / "sleep").write_text("#!/bin/sh\n")
+        for tool in ("git", "sleep"):
+            (shim / tool).chmod(0o755)
+        d = self.checkout()
+        r = self.run_step(WORKFLOWS[0], d, self.base, "main", path=str(shim))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("merge-base=", r.stdout)
+        fetches = log.read_text().splitlines()
+        self.assertEqual(["--unshallow" in f.split() for f in fetches], [True, False], fetches)
 
     def test_what_cannot_be_fetched_fails_the_step(self):
         for base, base_ref in (("0" * 39 + "1", "main"), (None, "gone"), (None, "main:refs/heads/x")):

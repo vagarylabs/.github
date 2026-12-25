@@ -56,8 +56,9 @@ INTERIM_REPORT_ONLY = True
 # So the workflow whose pinned bytes run, every file render.py builds it from (its template, the fragments that
 # template INCLUDEs, the classifier and manifest it INLINEs), render.py, and the drift tests that hold the inline copies
 # to their sources (test_trusted.py) block like the signer, as do the merge-result regression tests
-# (test_merge_result.py: B1, N1, N2, merge_group; delta R4 LOW (b)), so a green PR cannot delete them before the next
-# door change. test_trusted.py fails if a render input is missing here.
+# (test_merge_result.py: B1, N1, N2, merge_group; delta R4 LOW (b)) and the test of the judges' own fetch
+# (test_fetch_two_tips.py), so a green PR cannot delete them before the next door change. test_trusted.py fails if a
+# render input is missing here.
 # RE-PIN RULE (root ruling B2b, extended by the delta2 R4 of .github #69; a process rule no check here can see): every
 # re-pin of a ruleset that requires trusted-protected-paths or trusted-workflow-integrity (ruleset 25117498 pins both
 # at one sha, and both inline this classifier) is preceded by a root R4 of the judge diff between the old and the new
@@ -69,7 +70,7 @@ JUDGE_PATHS = (".github/workflows/trusted-protected-paths.yml", "trusted/templat
                "trusted/templates/_shas.yml.in", "trusted/templates/_shas_two_tips.yml.in",
                "trusted/templates/_resolve_shas.yml.in", "trusted/classify.py",
                "trusted/manifest.json", "trusted/render.py", "trusted/tests/test_trusted.py",
-               "trusted/tests/test_merge_result.py")
+               "trusted/tests/test_merge_result.py", "trusted/tests/test_fetch_two_tips.py")
 BLOCKING_PATHS = frozenset(SIGNER_PATHS + JUDGE_PATHS)
 BLOCKING_CLASS = "authority-binding"
 

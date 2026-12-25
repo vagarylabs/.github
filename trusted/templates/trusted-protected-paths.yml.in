@@ -44,7 +44,8 @@
 # or to this judge itself (this workflow, trusted/templates/trusted-protected-paths.yml.in and the _shas_two_tips.yml.in and
 # _resolve_shas.yml.in fragments it includes, the secret scan's _shas.yml.in, trusted/classify.py, trusted/manifest.json, trusted/render.py and the
 # drift tests in trusted/tests/test_trusted.py; root ruling B2a; and the merge-result regression tests in
-# trusted/tests/test_merge_result.py), class authority-binding, classify.BLOCKING_PATHS,
+# trusted/tests/test_merge_result.py; and the test of the judges' fetch, trusted/tests/test_fetch_two_tips.py),
+# class authority-binding, classify.BLOCKING_PATHS,
 # FAILS this job whatever INTERIM_REPORT_ONLY says, unless verify_vagaris_approval() returns "verified" (not available
 # yet). THE DOOR for a legitimate change is OUT-OF-BAND, because one account approves every PR and an in-band record
 # would be no stronger: (1) root LIFTS (sets the D2 ruleset to evaluate, or re-pins it), (2) the change merges with a

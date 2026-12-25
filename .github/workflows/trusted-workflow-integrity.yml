@@ -449,7 +449,7 @@ jobs:
               of every .gitattributes entry in it (a blob entry's as a blob)."""
               env = dict(os.environ, GIT_NO_LAZY_FETCH="1")
               unreadable = "the attributes from %s (`%s`) cannot be read: %s. git reads an unreadable attribute source as no " \
-                           "attributes at all, so the judge fails closed (it needs the job's full clone: fetch-depth 0, no filter)"
+                           "attributes at all, so the judge fails closed (it needs the job's full history of head and base: no depth, no filter)"
               r = subprocess.run(["git", "rev-parse", "--verify", "--quiet", source + "^{tree}"], capture_output=True,
                                  text=True, env=env)
               tree = r.stdout.strip()
@@ -585,9 +585,9 @@ jobs:
           # THE BASE IT JUDGES AGAINST (N2, delta R4 of .github #69): on pull_request, the base branch's LIVE tip, never the
           # event's pull_request.base.sha. That sha goes stale: on #69 a run judged fa7d4abc 47 minutes after main had moved to
           # 389813b, and a verdict at a stale base can roll back a door change main gained since (one merge base is enough).
-          # The live tip is refs/remotes/origin/<base.ref> in the job's checkout (fetch-depth 0 fetches
-          # +refs/heads/*:refs/remotes/origin/*), read when the judge runs; the event's base must be its ancestor, or the judge
-          # fails closed. Strict "branch must be up to date" on the ruleset closes the window between this run and the merge.
+          # The live tip is refs/remotes/origin/<base.ref> in the job's checkout (the job's fetch step names that one branch in an
+          # explicit refspec, after a checkout of the head alone), read when the judge runs; the event's base must be its
+          # ancestor, or the judge fails closed. Strict "branch must be up to date" on the ruleset closes the window between this run and the merge.
           BRANCH_RE = re.compile(r"^(?!-)(?!.*\.\.)(?!.*//)(?!/)[A-Za-z0-9._/-]+(?<!/)(?<!\.lock)\Z")
 
 

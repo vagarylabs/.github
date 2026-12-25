@@ -436,6 +436,29 @@ jobs:
               return git("show", "%s:%s" % (sha, path))
 
 
+          def ratchet_blob(sha, path, side):
+              """File text of a ratchet at sha, or None ONLY when the tree there has no entry at the path (git ls-tree says so).
+              An entry that is there but is not a readable blob (a submodule entry, a directory, an object this checkout does not
+              hold) is an IntegrityError, never "removed": the job's fetch holds the head and base histories only, so what a
+              gitlink names may be absent here and present in a full clone."""
+              refusal = "ratchet %s@%s (%s) is in the tree but is not a readable file: %%s; the judge fails closed" % (path, side,
+                                                                                                                      sha)
+              listed = git("--literal-pathspecs", "ls-tree", "-z", "--full-tree", sha, "--", path)
+              if not listed:
+                  return None
+              meta, _, name = listed.rstrip("\0").partition("\t")
+              fields = meta.split(" ")
+              if name != path or len(fields) != 3:
+                  raise IntegrityError(refusal % ("git ls-tree printed %r" % listed[:200]))
+              mode, kind, oid = fields
+              if kind != "blob":
+                  raise IntegrityError(refusal % ("it is a %s (mode %s)" % (kind, mode)))
+              r = subprocess.run(["git", "cat-file", "blob", oid], capture_output=True, text=True)
+              if r.returncode != 0:
+                  raise IntegrityError(refusal % ("its blob %s cannot be read: %s" % (oid, r.stderr.strip())))
+              return r.stdout
+
+
           def resolve_head(base, head):
               """The timeout-floor mode reads the head tree only: base, when given, must be an exact SHA, but it is never
               resolved and need not be in the object store (the job checks out the head alone, fetch-depth 1)."""
@@ -2445,7 +2468,7 @@ jobs:
                   print("::notice title=protected-path change::%s" % _cmd_data("%s %s (%s)" % (status, _shown(path),
                                                                                               ", ".join(cls))))
               for rf in entry["ratchet_files"]:
-                  b, h = blob(mb, rf), blob(head, rf)
+                  b, h = ratchet_blob(mb, rf, "base"), ratchet_blob(head, rf, "head")
                   if b is None and h is None:
                       continue
                   if h is None:

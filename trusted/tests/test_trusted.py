@@ -451,6 +451,86 @@ class EndToEndTests(unittest.TestCase):
                 self.assertEqual(self.run_mode("integrity", head=bad)[0], 2)
 
 
+class RatchetEntryTests(unittest.TestCase):
+    """A ratchet path that is in the tree but is not a readable file is refused, never read as removed. The objects are
+    planted in the index, so a gitlink and a missing object need no submodule and no second clone."""
+    RATCHET = "scripts/test-ci-hosted-routing.py"
+    REPO = "vagarylabs/vps-ansible"
+    ABSENT = "1" * 40
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        d = self.d = self.tmp.name
+        git(d, "init", "-q", "-b", "main")
+        git(d, "config", "user.email", "t@example.invalid")
+        git(d, "config", "user.name", "t")
+        pathlib.Path(d, "README.md").write_text("r\n")
+        pathlib.Path(d, "other.py").write_text("PIN = 'a'\n")
+        git(d, "add", "-A")
+        self.blob = git(d, "rev-parse", ":other.py")
+
+    def commit(self, *entries, parent=None):
+        """A commit of the index after the ratchet path is replaced by entries: (mode, object, path)."""
+        git(self.d, "rm", "-q", "-r", "--cached", "--ignore-unmatch", "--", self.RATCHET)
+        for mode, oid, path in entries:
+            git(self.d, "update-index", "--add", "--cacheinfo", "%s,%s,%s" % (mode, oid, path))
+        tree = git(self.d, "write-tree", "--missing-ok")
+        return git(self.d, "commit-tree", tree, "-m", "c", *(["-p", parent] if parent else []))
+
+    def good(self, parent=None):
+        return self.commit(("100644", self.blob, self.RATCHET), parent=parent)
+
+    def bad_entries(self):
+        return {"gitlink to an absent object": (("160000", self.ABSENT, self.RATCHET), "it is a commit (mode 160000)"),
+                "gitlink to a present blob": (("160000", self.blob, self.RATCHET), "it is a commit (mode 160000)"),
+                "directory": (("100644", self.blob, self.RATCHET + "/inner.py"), "it is a tree (mode 040000)"),
+                "missing object": (("100644", self.ABSENT, self.RATCHET), "its blob %s cannot be read" % self.ABSENT)}
+
+    def integrity(self, base, head):
+        out, err, cwd = io.StringIO(), io.StringIO(), os.getcwd()
+        os.environ.pop("GITHUB_STEP_SUMMARY", None)
+        try:
+            os.chdir(self.d)
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = classify.main(["integrity", "--manifest", str(MANIFEST), "--repo", self.REPO,
+                                      "--base", base, "--head", head])
+        finally:
+            os.chdir(cwd)
+        return code, out.getvalue() + err.getvalue()
+
+    def assert_refused(self, side, base, head, why):
+        code, out = self.integrity(base, head)
+        self.assertEqual(code, 2, out)
+        self.assertIn("ratchet %s@%s" % (self.RATCHET, side), out)
+        self.assertIn(why, out)
+        self.assertNotIn("RATCHET REMOVED", out)
+
+    def test_a_head_entry_that_is_not_a_readable_file_is_refused(self):
+        base = self.good()
+        for name, (entry, why) in self.bad_entries().items():
+            with self.subTest(name):
+                self.assert_refused("head", base, self.commit(entry, parent=base), why)
+
+    def test_a_base_entry_that_is_not_a_readable_file_is_refused(self):
+        for name, (entry, why) in self.bad_entries().items():
+            with self.subTest(name):
+                base = self.commit(entry)
+                self.assert_refused("base", base, self.good(parent=base), why)
+
+    def test_a_ratchet_really_deleted_is_still_reported_removed(self):
+        base = self.good()
+        code, out = self.integrity(base, self.commit(parent=base))
+        self.assertEqual(code, 0, out)
+        self.assertIn("RATCHET REMOVED `%s`" % self.RATCHET, out)
+
+    def test_a_ratchet_new_at_head_is_still_reported_added(self):
+        base = self.commit()
+        code, out = self.integrity(base, self.good(parent=base))
+        self.assertEqual(code, 0, out)
+        self.assertIn("RATCHET CONSTANT ADDED `PIN`", out)
+
+
 class WorkflowTests(unittest.TestCase):
     def test_generated_workflows_are_current(self):
         # The inline classifier/manifest are byte-identical copies of the trusted/ sources.

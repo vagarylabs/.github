@@ -41,10 +41,11 @@
 # - No rebase merges (above).
 #
 # BLOCKING (D2): a change to the shared signer (.github/workflows/sign-image.yml, trusted/tests/test_sign_image.py)
-# or to this judge itself (this workflow, trusted/templates/trusted-protected-paths.yml.in and the _shas.yml.in and
-# _resolve_shas.yml.in fragments it includes, trusted/classify.py, trusted/manifest.json, trusted/render.py and the
+# or to this judge itself (this workflow, trusted/templates/trusted-protected-paths.yml.in and the _shas_two_tips.yml.in and
+# _resolve_shas.yml.in fragments it includes, the secret scan's _shas.yml.in, trusted/classify.py, trusted/manifest.json, trusted/render.py and the
 # drift tests in trusted/tests/test_trusted.py; root ruling B2a; and the merge-result regression tests in
-# trusted/tests/test_merge_result.py), class authority-binding, classify.BLOCKING_PATHS,
+# trusted/tests/test_merge_result.py; and the test of the judges' fetch, trusted/tests/test_fetch_two_tips.py),
+# class authority-binding, classify.BLOCKING_PATHS,
 # FAILS this job whatever INTERIM_REPORT_ONLY says, unless verify_vagaris_approval() returns "verified" (not available
 # yet). THE DOOR for a legitimate change is OUT-OF-BAND, because one account approves every PR and an in-band record
 # would be no stronger: (1) root LIFTS (sets the D2 ruleset to evaluate, or re-pins it), (2) the change merges with a
@@ -72,6 +73,12 @@ name: trusted-protected-paths
 on:
   pull_request:
   merge_group:
+
+concurrency:
+  # One run per pull request: a superseded head's queued or running check is cancelled, because the verdict that counts is
+  # per head. A merge group gets a group of its own per commit and is NEVER cancelled: the judge that binds runs there.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -115,16 +122,45 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ steps.shas.outputs.head }}
-          fetch-depth: 0
+          # The head commit alone. The next step adds the history of the head and of the base, and nothing else: no
+          # other branch and no tag is read by any judge.
+          fetch-depth: 1
           persist-credentials: false
-      - name: Bind base, head and merge-base in the local object store
+      - name: Fetch the head and base histories, then bind base, head and merge-base
         id: mb
         env:
           BASE: ${{ steps.shas.outputs.base }}
           HEAD_SHA: ${{ steps.shas.outputs.head }}
+          # pull_request only (empty on merge_group): its live tip is what protected-paths judges against.
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # fetch-depth 0 brought every branch; a base it did not bring fails closed (no credentials kept to refetch).
+          # FULL history, FULL objects, of two or three tips. Never a depth: a shallow boundary can hide a merge base.
+          # Never a filter: the judges read file objects, and some read one they cannot get as an absent file.
+          wants=("$HEAD_SHA" "$BASE")
+          if [ -n "$BASE_REF" ]; then
+            git check-ref-format "refs/heads/$BASE_REF"
+            wants+=("+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF")
+          fi
+          # The token lives in this one command's environment: not in argv and not in any git config file.
+          auth="$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::$auth"
+          # Three tries, as actions/checkout gives its own fetch; the last failure fails the step.
+          # Each try asks again whether to unshallow: one that failed may already have completed the history, and
+          # --unshallow on a complete repository is an error of its own, which would hide the real one.
+          try=1
+          until
+            deepen=()
+            if [ "$(git rev-parse --is-shallow-repository)" = true ]; then deepen=(--unshallow); fi
+            GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader" \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+            git fetch --no-tags --no-recurse-submodules ${deepen[@]+"${deepen[@]}"} origin "${wants[@]}"; do
+            [ "$try" -lt 3 ] || { echo "::error::the fetch failed $try times"; exit 1; }
+            try=$((try + 1))
+            sleep 5
+          done
+          [ "$(git rev-parse --is-shallow-repository)" = false ] || { echo "::error::the history is still shallow"; exit 1; }
           git cat-file -e "${BASE}^{commit}" || { echo "::error::base $BASE is not in the fetched history"; exit 1; }
           git cat-file -e "${HEAD_SHA}^{commit}"
           [ "$(git rev-parse HEAD)" = "$HEAD_SHA" ] || { echo "::error::checkout is not the PR head"; exit 1; }
@@ -203,8 +239,9 @@ jobs:
           # So the workflow whose pinned bytes run, every file render.py builds it from (its template, the fragments that
           # template INCLUDEs, the classifier and manifest it INLINEs), render.py, and the drift tests that hold the inline copies
           # to their sources (test_trusted.py) block like the signer, as do the merge-result regression tests
-          # (test_merge_result.py: B1, N1, N2, merge_group; delta R4 LOW (b)), so a green PR cannot delete them before the next
-          # door change. test_trusted.py fails if a render input is missing here.
+          # (test_merge_result.py: B1, N1, N2, merge_group; delta R4 LOW (b)) and the test of the judges' own fetch
+          # (test_fetch_two_tips.py), so a green PR cannot delete them before the next door change. test_trusted.py fails if a
+          # render input is missing here.
           # RE-PIN RULE (root ruling B2b, extended by the delta2 R4 of .github #69; a process rule no check here can see): every
           # re-pin of a ruleset that requires trusted-protected-paths or trusted-workflow-integrity (ruleset 25117498 pins both
           # at one sha, and both inline this classifier) is preceded by a root R4 of the judge diff between the old and the new
@@ -213,9 +250,10 @@ jobs:
           #     .github/workflows/trusted-workflow-integrity.yml
           SIGNER_PATHS = (".github/workflows/sign-image.yml", "trusted/tests/test_sign_image.py")
           JUDGE_PATHS = (".github/workflows/trusted-protected-paths.yml", "trusted/templates/trusted-protected-paths.yml.in",
-                         "trusted/templates/_shas.yml.in", "trusted/templates/_resolve_shas.yml.in", "trusted/classify.py",
+                         "trusted/templates/_shas.yml.in", "trusted/templates/_shas_two_tips.yml.in",
+                         "trusted/templates/_resolve_shas.yml.in", "trusted/classify.py",
                          "trusted/manifest.json", "trusted/render.py", "trusted/tests/test_trusted.py",
-                         "trusted/tests/test_merge_result.py")
+                         "trusted/tests/test_merge_result.py", "trusted/tests/test_fetch_two_tips.py")
           BLOCKING_PATHS = frozenset(SIGNER_PATHS + JUDGE_PATHS)
           BLOCKING_CLASS = "authority-binding"
 
@@ -403,6 +441,29 @@ jobs:
               return git("show", "%s:%s" % (sha, path))
 
 
+          def ratchet_blob(sha, path, side):
+              """File text of a ratchet at sha, or None ONLY when the tree there has no entry at the path (git ls-tree says so).
+              An entry that is there but is not a readable blob (a submodule entry, a directory, an object this checkout does not
+              hold) is an IntegrityError, never "removed": the job's fetch holds the head and base histories only, so what a
+              gitlink names may be absent here and present in a full clone."""
+              refusal = "ratchet %s@%s (%s) is in the tree but is not a readable file: %%s; the judge fails closed" % (path, side,
+                                                                                                                      sha)
+              listed = git("--literal-pathspecs", "ls-tree", "-z", "--full-tree", sha, "--", path)
+              if not listed:
+                  return None
+              meta, _, name = listed.rstrip("\0").partition("\t")
+              fields = meta.split(" ")
+              if name != path or len(fields) != 3:
+                  raise IntegrityError(refusal % ("git ls-tree printed %r" % listed[:200]))
+              mode, kind, oid = fields
+              if kind != "blob":
+                  raise IntegrityError(refusal % ("it is a %s (mode %s)" % (kind, mode)))
+              r = subprocess.run(["git", "cat-file", "blob", oid], capture_output=True, text=True)
+              if r.returncode != 0:
+                  raise IntegrityError(refusal % ("its blob %s cannot be read: %s" % (oid, r.stderr.strip())))
+              return r.stdout
+
+
           def resolve_head(base, head):
               """The timeout-floor mode reads the head tree only: base, when given, must be an exact SHA, but it is never
               resolved and need not be in the object store (the job checks out the head alone, fetch-depth 1)."""
@@ -477,7 +538,7 @@ jobs:
           # keeps these reads local where git honours it (2.50.1 does, and prints `missing`; the upstream 2.43.0 build probed
           # here ignores it). Nothing relies on it: a fetched object is the real object (git checks it against its name) and is
           # then local for the reads that follow, and a fetch that fails exits non-zero or prints `missing`, both fail closed.
-          # The job's full clone (fetch-depth 0, no filter, in _shas.yml.in) is what keeps the state readable.
+          # The job's full history of head and base (no depth, no filter, in _shas_two_tips.yml.in) keeps the state readable.
           ATTRIBUTES_FILE = b".gitattributes"
 
 
@@ -486,7 +547,7 @@ jobs:
               of every .gitattributes entry in it (a blob entry's as a blob)."""
               env = dict(os.environ, GIT_NO_LAZY_FETCH="1")
               unreadable = "the attributes from %s (`%s`) cannot be read: %s. git reads an unreadable attribute source as no " \
-                           "attributes at all, so the judge fails closed (it needs the job's full clone: fetch-depth 0, no filter)"
+                           "attributes at all, so the judge fails closed (it needs the job's full history of head and base: no depth, no filter)"
               r = subprocess.run(["git", "rev-parse", "--verify", "--quiet", source + "^{tree}"], capture_output=True,
                                  text=True, env=env)
               tree = r.stdout.strip()
@@ -622,9 +683,9 @@ jobs:
           # THE BASE IT JUDGES AGAINST (N2, delta R4 of .github #69): on pull_request, the base branch's LIVE tip, never the
           # event's pull_request.base.sha. That sha goes stale: on #69 a run judged fa7d4abc 47 minutes after main had moved to
           # 389813b, and a verdict at a stale base can roll back a door change main gained since (one merge base is enough).
-          # The live tip is refs/remotes/origin/<base.ref> in the job's checkout (fetch-depth 0 fetches
-          # +refs/heads/*:refs/remotes/origin/*), read when the judge runs; the event's base must be its ancestor, or the judge
-          # fails closed. Strict "branch must be up to date" on the ruleset closes the window between this run and the merge.
+          # The live tip is refs/remotes/origin/<base.ref> in the job's checkout (the job's fetch step names that one branch in an
+          # explicit refspec, after a checkout of the head alone), read when the judge runs; the event's base must be its
+          # ancestor, or the judge fails closed. Strict "branch must be up to date" on the ruleset closes the window between this run and the merge.
           BRANCH_RE = re.compile(r"^(?!-)(?!.*\.\.)(?!.*//)(?!/)[A-Za-z0-9._/-]+(?<!/)(?<!\.lock)\Z")
 
 
@@ -2412,7 +2473,7 @@ jobs:
                   print("::notice title=protected-path change::%s" % _cmd_data("%s %s (%s)" % (status, _shown(path),
                                                                                               ", ".join(cls))))
               for rf in entry["ratchet_files"]:
-                  b, h = blob(mb, rf), blob(head, rf)
+                  b, h = ratchet_blob(mb, rf, "base"), ratchet_blob(head, rf, "head")
                   if b is None and h is None:
                       continue
                   if h is None:
@@ -2996,7 +3057,7 @@ jobs:
               "vagarylabs/.github": {
                 "protected": [
                   {"class": "ci-judge", "patterns": [".github/workflows/*", ".github/actions/**", ".gitleaks.toml", ".gitleaksignore", ".trivyignore", ".trivyignore.yaml", "trivy.yaml", "trivy.yml", ".semgrepignore", ".semgrep.yml", ".semgrep.yaml", ".semgrep/**", "zizmor.yml", "zizmor.yaml", ".github/zizmor.yml", ".github/zizmor.yaml", ".github/actionlint.yaml", ".github/actionlint.yml", "sgconfig.yml", ".ast-grep/**", ".shellcheckrc", "*/.shellcheckrc", "lychee.toml", ".lycheeignore", ".syft.yaml", ".syft.yml", "docs/exception-register.json", ".github/secret-scan-registry.json", "scripts/ci/secret-scan-registry.json", "security/vex/**", ".grype.yaml", ".grype.yml", ".grype/**", ".hadolint.yaml", ".hadolint.yml", ".github/codeql/**", ".snyk", "osv-scanner.toml", ".checkov.yml", ".checkov.yaml", ".github/dependency-review-config.yml"]},
-                  {"class": "authority-binding", "patterns": [".github/workflows/sign-image.yml", "trusted/tests/test_sign_image.py", ".github/workflows/trusted-protected-paths.yml", "trusted/templates/trusted-protected-paths.yml.in", "trusted/templates/_shas.yml.in", "trusted/templates/_resolve_shas.yml.in", "trusted/classify.py", "trusted/manifest.json", "trusted/render.py", "trusted/tests/test_trusted.py", "trusted/tests/test_merge_result.py"]}
+                  {"class": "authority-binding", "patterns": [".github/workflows/sign-image.yml", "trusted/tests/test_sign_image.py", ".github/workflows/trusted-protected-paths.yml", "trusted/templates/trusted-protected-paths.yml.in", "trusted/templates/_shas.yml.in", "trusted/templates/_shas_two_tips.yml.in", "trusted/templates/_resolve_shas.yml.in", "trusted/classify.py", "trusted/manifest.json", "trusted/render.py", "trusted/tests/test_trusted.py", "trusted/tests/test_merge_result.py", "trusted/tests/test_fetch_two_tips.py"]}
                 ],
                 "ratchet_files": []
               },

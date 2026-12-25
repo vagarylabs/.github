@@ -56,8 +56,9 @@ INTERIM_REPORT_ONLY = True
 # So the workflow whose pinned bytes run, every file render.py builds it from (its template, the fragments that
 # template INCLUDEs, the classifier and manifest it INLINEs), render.py, and the drift tests that hold the inline copies
 # to their sources (test_trusted.py) block like the signer, as do the merge-result regression tests
-# (test_merge_result.py: B1, N1, N2, merge_group; delta R4 LOW (b)), so a green PR cannot delete them before the next
-# door change. test_trusted.py fails if a render input is missing here.
+# (test_merge_result.py: B1, N1, N2, merge_group; delta R4 LOW (b)) and the test of the judges' own fetch
+# (test_fetch_two_tips.py), so a green PR cannot delete them before the next door change. test_trusted.py fails if a
+# render input is missing here.
 # RE-PIN RULE (root ruling B2b, extended by the delta2 R4 of .github #69; a process rule no check here can see): every
 # re-pin of a ruleset that requires trusted-protected-paths or trusted-workflow-integrity (ruleset 25117498 pins both
 # at one sha, and both inline this classifier) is preceded by a root R4 of the judge diff between the old and the new
@@ -66,9 +67,10 @@ INTERIM_REPORT_ONLY = True
 #     .github/workflows/trusted-workflow-integrity.yml
 SIGNER_PATHS = (".github/workflows/sign-image.yml", "trusted/tests/test_sign_image.py")
 JUDGE_PATHS = (".github/workflows/trusted-protected-paths.yml", "trusted/templates/trusted-protected-paths.yml.in",
-               "trusted/templates/_shas.yml.in", "trusted/templates/_resolve_shas.yml.in", "trusted/classify.py",
+               "trusted/templates/_shas.yml.in", "trusted/templates/_shas_two_tips.yml.in",
+               "trusted/templates/_resolve_shas.yml.in", "trusted/classify.py",
                "trusted/manifest.json", "trusted/render.py", "trusted/tests/test_trusted.py",
-               "trusted/tests/test_merge_result.py")
+               "trusted/tests/test_merge_result.py", "trusted/tests/test_fetch_two_tips.py")
 BLOCKING_PATHS = frozenset(SIGNER_PATHS + JUDGE_PATHS)
 BLOCKING_CLASS = "authority-binding"
 
@@ -256,6 +258,29 @@ def blob(sha, path):
     return git("show", "%s:%s" % (sha, path))
 
 
+def ratchet_blob(sha, path, side):
+    """File text of a ratchet at sha, or None ONLY when the tree there has no entry at the path (git ls-tree says so).
+    An entry that is there but is not a readable blob (a submodule entry, a directory, an object this checkout does not
+    hold) is an IntegrityError, never "removed": the job's fetch holds the head and base histories only, so what a
+    gitlink names may be absent here and present in a full clone."""
+    refusal = "ratchet %s@%s (%s) is in the tree but is not a readable file: %%s; the judge fails closed" % (path, side,
+                                                                                                            sha)
+    listed = git("--literal-pathspecs", "ls-tree", "-z", "--full-tree", sha, "--", path)
+    if not listed:
+        return None
+    meta, _, name = listed.rstrip("\0").partition("\t")
+    fields = meta.split(" ")
+    if name != path or len(fields) != 3:
+        raise IntegrityError(refusal % ("git ls-tree printed %r" % listed[:200]))
+    mode, kind, oid = fields
+    if kind != "blob":
+        raise IntegrityError(refusal % ("it is a %s (mode %s)" % (kind, mode)))
+    r = subprocess.run(["git", "cat-file", "blob", oid], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise IntegrityError(refusal % ("its blob %s cannot be read: %s" % (oid, r.stderr.strip())))
+    return r.stdout
+
+
 def resolve_head(base, head):
     """The timeout-floor mode reads the head tree only: base, when given, must be an exact SHA, but it is never
     resolved and need not be in the object store (the job checks out the head alone, fetch-depth 1)."""
@@ -330,7 +355,7 @@ def empty_tree():
 # keeps these reads local where git honours it (2.50.1 does, and prints `missing`; the upstream 2.43.0 build probed
 # here ignores it). Nothing relies on it: a fetched object is the real object (git checks it against its name) and is
 # then local for the reads that follow, and a fetch that fails exits non-zero or prints `missing`, both fail closed.
-# The job's full clone (fetch-depth 0, no filter, in _shas.yml.in) is what keeps the state readable.
+# The job's full history of head and base (no depth, no filter, in _shas_two_tips.yml.in) keeps the state readable.
 ATTRIBUTES_FILE = b".gitattributes"
 
 
@@ -339,7 +364,7 @@ def require_readable_attributes(source, label):
     of every .gitattributes entry in it (a blob entry's as a blob)."""
     env = dict(os.environ, GIT_NO_LAZY_FETCH="1")
     unreadable = "the attributes from %s (`%s`) cannot be read: %s. git reads an unreadable attribute source as no " \
-                 "attributes at all, so the judge fails closed (it needs the job's full clone: fetch-depth 0, no filter)"
+                 "attributes at all, so the judge fails closed (it needs the job's full history of head and base: no depth, no filter)"
     r = subprocess.run(["git", "rev-parse", "--verify", "--quiet", source + "^{tree}"], capture_output=True,
                        text=True, env=env)
     tree = r.stdout.strip()
@@ -475,9 +500,9 @@ def landing_tree(base, head):
 # THE BASE IT JUDGES AGAINST (N2, delta R4 of .github #69): on pull_request, the base branch's LIVE tip, never the
 # event's pull_request.base.sha. That sha goes stale: on #69 a run judged fa7d4abc 47 minutes after main had moved to
 # 389813b, and a verdict at a stale base can roll back a door change main gained since (one merge base is enough).
-# The live tip is refs/remotes/origin/<base.ref> in the job's checkout (fetch-depth 0 fetches
-# +refs/heads/*:refs/remotes/origin/*), read when the judge runs; the event's base must be its ancestor, or the judge
-# fails closed. Strict "branch must be up to date" on the ruleset closes the window between this run and the merge.
+# The live tip is refs/remotes/origin/<base.ref> in the job's checkout (the job's fetch step names that one branch in an
+# explicit refspec, after a checkout of the head alone), read when the judge runs; the event's base must be its
+# ancestor, or the judge fails closed. Strict "branch must be up to date" on the ruleset closes the window between this run and the merge.
 BRANCH_RE = re.compile(r"^(?!-)(?!.*\.\.)(?!.*//)(?!/)[A-Za-z0-9._/-]+(?<!/)(?<!\.lock)\Z")
 
 
@@ -2265,7 +2290,7 @@ def run_integrity(m, repo, base, head):
         print("::notice title=protected-path change::%s" % _cmd_data("%s %s (%s)" % (status, _shown(path),
                                                                                     ", ".join(cls))))
     for rf in entry["ratchet_files"]:
-        b, h = blob(mb, rf), blob(head, rf)
+        b, h = ratchet_blob(mb, rf, "base"), ratchet_blob(head, rf, "head")
         if b is None and h is None:
             continue
         if h is None:

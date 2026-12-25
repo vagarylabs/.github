@@ -1,0 +1,51 @@
+{{INCLUDE:_resolve_shas.yml.in}}
+      - name: Check out the PR head as data (no credentials kept, nothing executed)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ steps.shas.outputs.head }}
+          # The head commit alone. The next step adds the history of the head and of the base, and nothing else: no
+          # other branch and no tag is read by any judge.
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Fetch the head and base histories, then bind base, head and merge-base
+        id: mb
+        env:
+          BASE: ${{ steps.shas.outputs.base }}
+          HEAD_SHA: ${{ steps.shas.outputs.head }}
+          # pull_request only (empty on merge_group): its live tip is what protected-paths judges against.
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # FULL history, FULL objects, of two or three tips. Never a depth: a shallow boundary can hide a merge base.
+          # Never a filter: the judges read file objects, and some read one they cannot get as an absent file.
+          wants=("$HEAD_SHA" "$BASE")
+          if [ -n "$BASE_REF" ]; then
+            git check-ref-format "refs/heads/$BASE_REF"
+            wants+=("+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF")
+          fi
+          # The token lives in this one command's environment: not in argv and not in any git config file.
+          auth="$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::$auth"
+          # Three tries, as actions/checkout gives its own fetch; the last failure fails the step.
+          # Each try asks again whether to unshallow: one that failed may already have completed the history, and
+          # --unshallow on a complete repository is an error of its own, which would hide the real one.
+          try=1
+          until
+            deepen=()
+            if [ "$(git rev-parse --is-shallow-repository)" = true ]; then deepen=(--unshallow); fi
+            GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader" \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+            git fetch --no-tags --no-recurse-submodules ${deepen[@]+"${deepen[@]}"} origin "${wants[@]}"; do
+            [ "$try" -lt 3 ] || { echo "::error::the fetch failed $try times"; exit 1; }
+            try=$((try + 1))
+            sleep 5
+          done
+          [ "$(git rev-parse --is-shallow-repository)" = false ] || { echo "::error::the history is still shallow"; exit 1; }
+          git cat-file -e "${BASE}^{commit}" || { echo "::error::base $BASE is not in the fetched history"; exit 1; }
+          git cat-file -e "${HEAD_SHA}^{commit}"
+          [ "$(git rev-parse HEAD)" = "$HEAD_SHA" ] || { echo "::error::checkout is not the PR head"; exit 1; }
+          mb="$(git merge-base "$BASE" "$HEAD_SHA")"
+          [[ "$mb" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no merge-base for $BASE and $HEAD_SHA"; exit 1; }
+          echo "merge_base=$mb" >> "$GITHUB_OUTPUT"
+          echo "base=$BASE head=$HEAD_SHA merge-base=$mb commits=$(git rev-list --count "$mb..$HEAD_SHA")"
